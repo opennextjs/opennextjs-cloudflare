@@ -2,8 +2,6 @@
 "@opennextjs/cloudflare": patch
 ---
 
-fix: throw a user-actionable error when `initOpenNextCloudflareForDev` is called more than once in the same process
+fix: throw a clear error when `initOpenNextCloudflareForDev` is called more than once
 
-Calling `initOpenNextCloudflareForDev` twice in the Next.js config file used to spawn two competing miniflare instances and fail with an obscure workerd `SQLITE_BUSY` error. The function now tracks its own invocation and throws an error that points the user at the config file the moment the second call happens, instead of letting the failure surface deep inside the Workers runtime.
-
-Closes #1251
+Calling `initOpenNextCloudflareForDev` twice in the same process made the Workers runtime fail to start with an obscure workerd `SQLITE_BUSY` error. The second call now throws an error that names the function and points at the Next.js config file.
