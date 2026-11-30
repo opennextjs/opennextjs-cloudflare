@@ -1,9 +1,10 @@
 import { type BuildOptions } from "@opennextjs/aws/build/helper.js";
 import type { GetPlatformProxyOptions } from "wrangler";
 
+import type { OpenNextCloudflareEnv } from "../../../api/cloudflare-context.js";
 import { extractProjectEnvVars } from "../../utils/extract-project-env-vars.js";
 
-export type WorkerEnvVar = Record<keyof CloudflareEnv, string | undefined>;
+export type WorkerEnvVar = Record<keyof OpenNextCloudflareEnv, string | undefined>;
 
 /**
  * Returns the env vars to use by the CLI.
@@ -41,7 +42,7 @@ export async function getEnvFromPlatformProxy(options: GetPlatformProxyOptions, 
 	const { getPlatformProxy } = await import("wrangler");
 
 	// 2. Apply vars from workers `env`
-	const proxy = await getPlatformProxy<CloudflareEnv>({
+	const proxy = await getPlatformProxy<OpenNextCloudflareEnv>({
 		...options,
 		// Next.js uses a different mechanism to load `.env*` files from wrangler.
 		// We prevent wrangler for loading the files and handle that in `getEnvFromPlatformProxy`.
@@ -51,7 +52,7 @@ export async function getEnvFromPlatformProxy(options: GetPlatformProxyOptions, 
 	Object.entries(proxy.env).forEach(([key, value]) => {
 		if (typeof value === "string") {
 			// filter out bindings by only considering string values
-			envVars[key as keyof CloudflareEnv] = value;
+			envVars[key as keyof OpenNextCloudflareEnv] = value;
 		}
 	});
 

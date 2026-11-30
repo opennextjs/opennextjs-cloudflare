@@ -8,6 +8,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import process from "node:process";
 import stream from "node:stream";
 
+import type { OpenNextCloudflareEnv } from "../../api/cloudflare-context.js";
 // @ts-expect-error: resolved by wrangler build
 import * as nextEnvVars from "./next-env.mjs";
 
@@ -25,7 +26,7 @@ Object.defineProperty(globalThis, Symbol.for("__cloudflare-context__"), {
  */
 export async function runWithCloudflareRequestContext(
 	request: Request,
-	env: CloudflareEnv,
+	env: OpenNextCloudflareEnv,
 	ctx: ExecutionContext,
 	handler: () => Promise<Response>
 ): Promise<Response> {
@@ -40,7 +41,7 @@ let initialized = false;
  * Initializes the runtime on the first call,
  * no-op on subsequent invocations.
  */
-function init(request: Request, env: CloudflareEnv) {
+function init(request: Request, env: OpenNextCloudflareEnv) {
 	if (initialized) {
 		return;
 	}
@@ -105,7 +106,7 @@ function initRuntime() {
  * - the variables from Next .env* files
  * - the origin resolver information
  */
-function populateProcessEnv(url: URL, env: CloudflareEnv) {
+function populateProcessEnv(url: URL, env: OpenNextCloudflareEnv) {
 	for (const [key, value] of Object.entries(env)) {
 		if (typeof value === "string") {
 			process.env[key] = value;

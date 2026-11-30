@@ -1,12 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
 
+import type { OpenNextCloudflareEnv } from "../cloudflare-context.js";
 import { DOShardedTagCache } from "./sharded-tag-cache.js";
 
 vi.mock("cloudflare:workers", () => ({
 	DurableObject: class {
 		ctx: DurableObjectState;
-		env: CloudflareEnv;
-		constructor(ctx: DurableObjectState, env: CloudflareEnv) {
+		env: OpenNextCloudflareEnv;
+		constructor(ctx: DurableObjectState, env: OpenNextCloudflareEnv) {
 			this.ctx = ctx;
 			this.env = env;
 		}
