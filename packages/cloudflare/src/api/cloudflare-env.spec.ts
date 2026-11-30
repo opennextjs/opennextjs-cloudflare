@@ -29,6 +29,7 @@ export const assets: Fetcher = env.ASSETS;
 export const bucket: R2Bucket = env.NEXT_INC_CACHE_R2_BUCKET;
 
 // Adapter bindings that are not configured stay optional.
+export const maybeKv: KVNamespace | undefined = env.NEXT_INC_CACHE_KV;
 // @ts-expect-error: \`NEXT_INC_CACHE_KV\` is \`KVNamespace | undefined\`
 export const kv: KVNamespace = env.NEXT_INC_CACHE_KV;
 `;
