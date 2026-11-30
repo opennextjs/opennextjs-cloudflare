@@ -73,13 +73,20 @@ describe("R2IncrementalCache", () => {
 			await expect(result).resolves.toBeNull();
 		});
 
-		test("waits for the timeout set with NEXT_INC_CACHE_R2_TIMEOUT_MS", async () => {
-			setEnv({ NEXT_INC_CACHE_R2_TIMEOUT_MS: "500" });
+		test.each([
+			[500, "500"],
+			[2000, "2e3"],
+			[DEFAULT_TIMEOUT_MS, "abc"],
+			[DEFAULT_TIMEOUT_MS, "0"],
+			[DEFAULT_TIMEOUT_MS, "-5"],
+			[DEFAULT_TIMEOUT_MS, "1.5"],
+		])("waits %i ms when NEXT_INC_CACHE_R2_TIMEOUT_MS is %s", async (expectedMs, timeout) => {
+			setEnv({ NEXT_INC_CACHE_R2_TIMEOUT_MS: timeout });
 			bucket.get.mockImplementation(neverSettles);
 			const settled = vi.fn();
 
 			r2IncrementalCache.get("key").then(settled);
-			await vi.advanceTimersByTimeAsync(499);
+			await vi.advanceTimersByTimeAsync(expectedMs - 1);
 			expect(settled).not.toHaveBeenCalled();
 			await vi.advanceTimersByTimeAsync(1);
 			expect(settled).toHaveBeenCalledWith(null);

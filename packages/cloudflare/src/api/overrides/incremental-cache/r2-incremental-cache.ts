@@ -27,7 +27,8 @@ const DEFAULT_TIMEOUT_MS = 10_000;
  * The directory that the cache entries are stored in can be configured with the `NEXT_INC_CACHE_R2_PREFIX`
  * environment variable, and defaults to `incremental-cache`.
  *
- * Each R2 operation gives up after `NEXT_INC_CACHE_R2_TIMEOUT_MS` milliseconds (10 seconds by default), so a call
+ * Each R2 operation gives up after `NEXT_INC_CACHE_R2_TIMEOUT_MS` milliseconds (10 seconds when unset or not a
+ * positive integer), so a call
  * that never settles cannot hold the request open. A `get` that times out is a cache miss.
  */
 class R2IncrementalCache implements IncrementalCache {
@@ -95,8 +96,12 @@ class R2IncrementalCache implements IncrementalCache {
 	 * @returns The result of the operation.
 	 */
 	protected async withTimeout<T>(operation: () => Promise<T>): Promise<T> {
-		const value = getCloudflareContext().env[TIMEOUT_ENV_NAME];
-		const timeoutMs = value ? parseInt(value) : DEFAULT_TIMEOUT_MS;
+		const configuredTimeoutMs = Number(getCloudflareContext().env[TIMEOUT_ENV_NAME]);
+		// Fall back to the default when the variable is unset or not a positive integer
+		const timeoutMs =
+			Number.isSafeInteger(configuredTimeoutMs) && configuredTimeoutMs > 0
+				? configuredTimeoutMs
+				: DEFAULT_TIMEOUT_MS;
 		let timer: ReturnType<typeof setTimeout> | undefined;
 		try {
 			return await Promise.race([
