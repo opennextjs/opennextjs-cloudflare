@@ -71,6 +71,8 @@ export async function getDeploymentMapping(
 	if (!deploymentId) {
 		logger.error("Deployment ID should be set in the Next config when skew protection is enabled");
 		process.exit(1);
+		// helps TS narrow the type of deploymentId to string
+		return;
 	}
 
 	if (!envVars.CF_WORKER_NAME) {
@@ -96,7 +98,10 @@ export async function getDeploymentMapping(
 	const apiToken = envVars.CF_WORKERS_SCRIPTS_API_TOKEN!;
 	const accountId = envVars.CF_ACCOUNT_ID!;
 
-	const client = new Cloudflare({ apiToken });
+	const client = new Cloudflare({
+		apiToken,
+		defaultHeaders: { "Accept-Encoding": "identity" },
+	});
 	const scriptName = envVars.CF_WORKER_NAME!;
 
 	const deployedVersions = await listWorkerVersions(scriptName, {
