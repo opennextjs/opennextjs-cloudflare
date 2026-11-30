@@ -16,12 +16,19 @@ export const BINDING_NAME = "NEXT_INC_CACHE_R2_BUCKET";
 
 export const PREFIX_ENV_NAME = "NEXT_INC_CACHE_R2_PREFIX";
 
+export const TIMEOUT_ENV_NAME = "NEXT_INC_CACHE_R2_TIMEOUT_MS";
+
+const DEFAULT_TIMEOUT_MS = 10_000;
+
 /**
  * An instance of the Incremental Cache that uses an R2 bucket (`NEXT_INC_CACHE_R2_BUCKET`) as it's
  * underlying data store.
  *
  * The directory that the cache entries are stored in can be configured with the `NEXT_INC_CACHE_R2_PREFIX`
  * environment variable, and defaults to `incremental-cache`.
+ *
+ * Each R2 operation gives up after `NEXT_INC_CACHE_R2_TIMEOUT_MS` milliseconds (10 seconds by default), so a call
+ * that never settles cannot hold the request open. A `get` that times out is a cache miss.
  */
 class R2IncrementalCache implements IncrementalCache {
 	readonly name = NAME;
@@ -36,13 +43,15 @@ class R2IncrementalCache implements IncrementalCache {
 		debugCache("R2IncrementalCache", `get ${key}`);
 
 		try {
-			const r2Object = await r2.get(this.getR2Key(key, cacheType));
-			if (!r2Object) return null;
+			return await this.withTimeout(async () => {
+				const r2Object = await r2.get(this.getR2Key(key, cacheType));
+				if (!r2Object) return null;
 
-			return {
-				value: await r2Object.json(),
-				lastModified: r2Object.uploaded.getTime(),
-			};
+				return {
+					value: await r2Object.json(),
+					lastModified: r2Object.uploaded.getTime(),
+				};
+			});
 		} catch (e) {
 			error("Failed to get from cache", e);
 			return null;
@@ -60,7 +69,7 @@ class R2IncrementalCache implements IncrementalCache {
 		debugCache("R2IncrementalCache", `set ${key}`);
 
 		try {
-			await r2.put(this.getR2Key(key, cacheType), JSON.stringify(value));
+			await this.withTimeout(() => r2.put(this.getR2Key(key, cacheType), JSON.stringify(value)));
 		} catch (e) {
 			error("Failed to set to cache", e);
 		}
@@ -73,9 +82,34 @@ class R2IncrementalCache implements IncrementalCache {
 		debugCache("R2IncrementalCache", `delete ${key}`);
 
 		try {
-			await r2.delete(this.getR2Key(key));
+			await this.withTimeout(() => r2.delete(this.getR2Key(key)));
 		} catch (e) {
 			error("Failed to delete from cache", e);
+		}
+	}
+
+	/**
+	 * Runs an R2 operation, rejecting if it does not settle within the configured timeout.
+	 *
+	 * @param operation The R2 operation.
+	 * @returns The result of the operation.
+	 */
+	protected async withTimeout<T>(operation: () => Promise<T>): Promise<T> {
+		const value = getCloudflareContext().env[TIMEOUT_ENV_NAME];
+		const timeoutMs = value ? parseInt(value) : DEFAULT_TIMEOUT_MS;
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		try {
+			return await Promise.race([
+				operation(),
+				new Promise<never>((_, reject) => {
+					timer = setTimeout(
+						() => reject(new Error(`R2 operation timed out after ${timeoutMs}ms`)),
+						timeoutMs
+					);
+				}),
+			]);
+		} finally {
+			clearTimeout(timer);
 		}
 	}
 
