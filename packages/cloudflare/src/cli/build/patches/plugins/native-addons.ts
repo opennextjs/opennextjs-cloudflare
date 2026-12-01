@@ -30,13 +30,15 @@ export function stubNativeAddons() {
 			// Only warn once per addon
 			const warnedAddons = new Set<string>();
 
-			build.onResolve({ filter: /\.node$/ }, ({ path, resolveDir }): OnResolveResult => {
-				// Resolve relative paths to make the warning and the error easier to diagnose.
+			build.onResolve({ filter: /\.node$/ }, ({ path, resolveDir }): OnResolveResult | undefined => {
+				// Only stub file paths, bare specifiers (i.e. a `foo.node` package) are resolved by ESBuild
+				if (!path.startsWith(".") && !isAbsolute(path)) {
+					return undefined;
+				}
+
+				// Resolve the path to make the warning and the error easier to diagnose.
 				// The file does not need to exist.
-				const addonPath =
-					resolveDir && (path.startsWith(".") || isAbsolute(path))
-						? normalizePath(resolve(resolveDir, path))
-						: path;
+				const addonPath = normalizePath(resolve(resolveDir, path));
 
 				if (!warnedAddons.has(addonPath)) {
 					warnedAddons.add(addonPath);

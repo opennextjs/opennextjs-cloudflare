@@ -82,4 +82,12 @@ describe("stubNativeAddons", () => {
 		expect(warn.mock.calls[0]![0]).toContain("a.node");
 		expect(warn.mock.calls[1]![0]).toContain("b.node");
 	});
+
+	test("does not stub bare specifiers ending in .node", async () => {
+		const warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
+
+		// `foo.node` is a package name, not a native addon
+		await expect(bundle(`require("foo.node");`)).rejects.toThrow(/Could not resolve "foo.node"/);
+		expect(warn).not.toHaveBeenCalled();
+	});
 });
