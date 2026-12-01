@@ -19,6 +19,14 @@ import type { OnResolveResult, PluginBuild } from "esbuild";
 
 import { normalizePath } from "../../../utils/normalize-path.js";
 
+/**
+ * Creates the ESBuild plugin replacing native addons with a throwing stub.
+ *
+ * Relative and absolute `.node` paths are stubbed, bare specifiers are left to ESBuild.
+ * A build warning is logged once for each stubbed addon.
+ *
+ * @returns The ESBuild plugin.
+ */
 export function stubNativeAddons() {
 	const name = "native-addons";
 	const namespace = `${name}-stub`;
