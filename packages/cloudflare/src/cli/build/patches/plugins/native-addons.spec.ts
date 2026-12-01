@@ -18,6 +18,8 @@ beforeAll(() => {
 	const files = {
 		"build/Release/cpufeatures.node": "",
 		"adapter.node.js": `module.exports = "js";`,
+		// Mirrors `cpu-features` when its install script did not run: the addon is required outside of a `try`
+		"node_modules/unbuilt-addon/index.js": `module.exports = require("./build/Release/addon.node");`,
 		// Mirrors the `@swc/core-*` platform packages
 		"node_modules/addon-pkg/package.json": JSON.stringify({ main: "addon.node" }),
 		"node_modules/addon-pkg/addon.node": "",
@@ -83,6 +85,16 @@ describe("stubNativeAddons", () => {
 		`);
 
 		expect(exports).toBe("MODULE_NOT_FOUND");
+	});
+
+	test("stubs an addon that is not built", async () => {
+		const exports = await bundleAndRun(`
+			try { require("unbuilt-addon"); } catch (error) { module.exports = error.message; }
+		`);
+
+		expect(exports).toBe(
+			`Native addon "${path.join(fixturesDir, "node_modules/unbuilt-addon/build/Release/addon.node")}" is not supported on Workers`
+		);
 	});
 
 	test("does not stub a `.node` specifier resolving to a JS file", async () => {
