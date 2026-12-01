@@ -1,14 +1,37 @@
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { runInNewContext } from "node:vm";
 
 import logger from "@opennextjs/aws/logger.js";
 import { build } from "esbuild";
-import { beforeEach, describe, expect, type MockInstance, test, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, type MockInstance, test, vi } from "vitest";
 
-import { normalizePath } from "../../../utils/normalize-path.js";
 import { stubNativeAddons } from "./native-addons.js";
 
-const resolveDir = path.join(process.cwd(), "fixtures");
+let fixturesDir: string;
+
+beforeAll(() => {
+	// ESBuild reads the real file system (`mock-fs` can not be used) and reports real paths
+	// (`tmpdir()` is a symlink on macOS)
+	fixturesDir = realpathSync(mkdtempSync(path.join(tmpdir(), "native-addons-")));
+	const files = {
+		"build/Release/cpufeatures.node": "",
+		"adapter.node.js": `module.exports = "js";`,
+		// Mirrors the `@swc/core-*` platform packages
+		"node_modules/addon-pkg/package.json": JSON.stringify({ main: "addon.node" }),
+		"node_modules/addon-pkg/addon.node": "",
+	};
+	for (const [file, contents] of Object.entries(files)) {
+		const filePath = path.join(fixturesDir, file);
+		mkdirSync(path.dirname(filePath), { recursive: true });
+		writeFileSync(filePath, contents);
+	}
+});
+
+afterAll(() => {
+	rmSync(fixturesDir, { recursive: true, force: true });
+});
 
 /**
  * Bundles `contents` with the plugin and runs it.
@@ -18,7 +41,7 @@ const resolveDir = path.join(process.cwd(), "fixtures");
  */
 async function bundleAndRun(contents: string): Promise<unknown> {
 	const result = await build({
-		stdin: { contents, resolveDir },
+		stdin: { contents, resolveDir: fixturesDir },
 		bundle: true,
 		write: false,
 		format: "cjs",
@@ -48,27 +71,40 @@ describe("stubNativeAddons", () => {
 			}
 		`);
 
-		const addonPath = normalizePath(path.join(resolveDir, "build/Release/cpufeatures.node"));
 		expect(exports).toEqual({
-			message: `Native addon "${addonPath}" is not supported on Workers`,
+			message: `Native addon "${path.join(fixturesDir, "build/Release/cpufeatures.node")}" is not supported on Workers`,
 			code: "MODULE_NOT_FOUND",
 		});
 	});
 
+	test("stubs a package whose entry point is an addon", async () => {
+		const exports = await bundleAndRun(`
+			try { require("addon-pkg"); } catch (error) { module.exports = error.code; }
+		`);
+
+		expect(exports).toBe("MODULE_NOT_FOUND");
+	});
+
+	test("does not stub a `.node` specifier resolving to a JS file", async () => {
+		const exports = await bundleAndRun(`module.exports = require("./adapter.node");`);
+
+		expect(exports).toBe("js");
+		expect(warn).not.toHaveBeenCalled();
+	});
+
 	test("warns once per addon", async () => {
 		await bundleAndRun(`
-			try { require("./a.node"); } catch {}
-			try { require("./a.node"); } catch {}
-			try { require("./b.node"); } catch {}
+			try { require("./build/Release/cpufeatures.node"); } catch {}
+			try { require("./build/Release/cpufeatures.node"); } catch {}
+			try { require("addon-pkg"); } catch {}
 		`);
 
 		expect(warn).toHaveBeenCalledTimes(2);
-		expect(warn).toHaveBeenCalledWith(expect.stringContaining("/a.node"));
-		expect(warn).toHaveBeenCalledWith(expect.stringContaining("/b.node"));
-	});
-
-	test("does not stub bare specifiers", async () => {
-		await expect(bundleAndRun(`require("foo.node");`)).rejects.toThrow(/Could not resolve "foo.node"/);
-		expect(warn).not.toHaveBeenCalled();
+		expect(warn).toHaveBeenCalledWith(
+			expect.stringContaining(path.join(fixturesDir, "build/Release/cpufeatures.node"))
+		);
+		expect(warn).toHaveBeenCalledWith(
+			expect.stringContaining(path.join(fixturesDir, "node_modules/addon-pkg/addon.node"))
+		);
 	});
 });
