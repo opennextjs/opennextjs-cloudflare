@@ -18,6 +18,7 @@ import logger from "@opennextjs/aws/logger.js";
 import type { OnResolveResult, PluginBuild } from "esbuild";
 
 import { normalizePath } from "../../../utils/normalize-path.js";
+import { getModuleNotFoundCode } from "../../utils/module-not-found.js";
 
 /**
  * Creates the ESBuild plugin replacing native addons with a throwing stub.
@@ -59,13 +60,10 @@ export function stubNativeAddons() {
 			});
 
 			// The error carries Node's `MODULE_NOT_FOUND` code so that callers fall back as if the addon was not installed.
-			build.onLoad({ filter: /.*/, namespace }, ({ path }) => {
-				const message = JSON.stringify(`Native addon "${path}" is not supported on Workers`);
-				return {
-					contents: `const error = new Error(${message}); error.code = "MODULE_NOT_FOUND"; throw error;`,
-					loader: "js",
-				};
-			});
+			build.onLoad({ filter: /.*/, namespace }, ({ path }) => ({
+				contents: getModuleNotFoundCode(`Native addon "${path}" is not supported on Workers`),
+				loader: "js",
+			}));
 		},
 	};
 }
