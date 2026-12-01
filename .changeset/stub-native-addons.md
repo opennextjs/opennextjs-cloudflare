@@ -2,7 +2,7 @@
 "@opennextjs/cloudflare": patch
 ---
 
-fix: stub `.node` native addons instead of failing the build
+fix: support packages with optional native addons
 
 The build failed with `No loader is configured for ".node" files` when the app used a package loading a Node.js native addon, i.e. `ssh2` (through `cpu-features`), even when the addon is optional.
 
