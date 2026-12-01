@@ -52,6 +52,23 @@ describe("stubNativeAddons", () => {
 		expect(module.exports).toEqual({ fallback: true, code: "MODULE_NOT_FOUND" });
 	});
 
+	test("leaves the binding unset when the addon is assigned in a try/catch", async () => {
+		vi.spyOn(logger, "warn").mockImplementation(() => {});
+
+		// Mirrors `ssh2` requiring `sshcrypto.node`, an `{}` stub would make `bindingAvailable` true
+		const code = await bundle(`
+			let binding;
+			try {
+				binding = require("./crypto/build/Release/sshcrypto.node");
+			} catch {}
+			module.exports = { bindingAvailable: !!binding };
+		`);
+
+		const module: { exports: unknown } = { exports: {} };
+		runInNewContext(code, { module, exports: module.exports });
+		expect(module.exports).toEqual({ bindingAvailable: false });
+	});
+
 	test("throws MODULE_NOT_FOUND naming the addon when it is evaluated", async () => {
 		vi.spyOn(logger, "warn").mockImplementation(() => {});
 
