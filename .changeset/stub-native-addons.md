@@ -2,10 +2,8 @@
 "@opennextjs/cloudflare": patch
 ---
 
-fix: stub `.node` native addons instead of failing the server bundle
+fix: stub `.node` native addons instead of failing the build
 
-Requiring a Node.js native addon from the server code or the Node.js middleware (`proxy.ts`) failed the build with `No loader is configured for ".node" files`, e.g. when using `ssh2`, which requires `cpu-features` (`./build/Release/cpufeatures.node`). This happened even though `ssh2` wraps the `require` in a `try/catch` and works without the addon.
+The build failed with `No loader is configured for ".node" files` when the app used a package loading a Node.js native addon, i.e. `ssh2` (through `cpu-features`), even when the addon is optional.
 
-workerd cannot load native addons, so `.node` files are now replaced with a stub that throws an error with the `MODULE_NOT_FOUND` code when it is required. Packages that treat the addon as optional fall back on their JS implementation as if it was not installed.
-
-Packages that really need the addon now fail at runtime instead of at build time, so a warning naming each stubbed addon is logged during the build. This also gives a clearer error for `sharp` (#1394), which remains unsupported on workerd.
+Native addons can not run on Workers. They are now replaced with a module throwing a `MODULE_NOT_FOUND` error, so packages treating the addon as optional work as if it was not installed. A warning lists each stubbed addon during the build: packages that require the addon fail at runtime.
