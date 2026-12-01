@@ -17,7 +17,11 @@ beforeAll(() => {
 	fixturesDir = realpathSync(mkdtempSync(path.join(tmpdir(), "native-addons-")));
 	const files = {
 		"build/Release/cpufeatures.node": "",
-		"adapter.node.js": `module.exports = "js";`,
+		// `type: module` makes `default` the `module.exports` of `cjs-dep`, despite its `__esModule` marker
+		"node_modules/esm-pkg/package.json": JSON.stringify({ type: "module", main: "index.js" }),
+		"node_modules/esm-pkg/index.js": `export { parse } from "./adapter.node";`,
+		"node_modules/esm-pkg/adapter.node.js": `import dep from "cjs-dep"; export const parse = dep.parse;`,
+		"node_modules/cjs-dep/index.js": `Object.defineProperty(exports, "__esModule", { value: true }); exports.parse = () => "parsed";`,
 		// Mirrors `cpu-features` when its install script did not run: the addon is required outside of a `try`
 		"node_modules/unbuilt-addon/index.js": `module.exports = require("./build/Release/addon.node");`,
 		// Mirrors the `@swc/core-*` platform packages
@@ -97,10 +101,10 @@ describe("stubNativeAddons", () => {
 		);
 	});
 
-	test("does not stub a `.node` specifier resolving to a JS file", async () => {
-		const exports = await bundleAndRun(`module.exports = require("./adapter.node");`);
+	test("does not change a `.node` specifier resolving to a JS file", async () => {
+		const exports = await bundleAndRun(`module.exports = require("esm-pkg").parse();`);
 
-		expect(exports).toBe("js");
+		expect(exports).toBe("parsed");
 		expect(warn).not.toHaveBeenCalled();
 	});
 
