@@ -79,6 +79,7 @@ declare global {
 		// - Use `worker-name-<environment>` when a wrangler environment is used via `wrangler --env=<environment>`
 		CF_WORKER_NAME?: string;
 		// The subdomain where the previews are deployed, i.e. `<version-name>.<domain>.workers.dev`
+		// Both `<domain>` and `<domain>.workers.dev` are accepted
 		CF_PREVIEW_DOMAIN?: string;
 		// Should have the `Workers Scripts:Read` permission
 		CF_WORKERS_SCRIPTS_API_TOKEN?: string;
