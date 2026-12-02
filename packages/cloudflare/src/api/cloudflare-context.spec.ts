@@ -15,14 +15,14 @@ describe("initOpenNextCloudflareForDev", () => {
 		vi.unstubAllGlobals();
 	});
 
-	it("resolves on the first call", async () => {
-		await expect(initOpenNextCloudflareForDev()).resolves.toBeUndefined();
-	});
+	it("returns the first call's promise and warns on subsequent calls", async () => {
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 
-	it("throws when called a second time in the same process", async () => {
-		await initOpenNextCloudflareForDev();
-		expect(() => initOpenNextCloudflareForDev()).toThrow(
-			/`initOpenNextCloudflareForDev` was called more than once in the same process/
-		);
+		const first = initOpenNextCloudflareForDev();
+		expect(warn).not.toHaveBeenCalled();
+
+		expect(initOpenNextCloudflareForDev()).toBe(first);
+		expect(warn).toHaveBeenCalledOnce();
+		await expect(first).resolves.toBeUndefined();
 	});
 });

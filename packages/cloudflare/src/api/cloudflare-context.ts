@@ -268,29 +268,39 @@ type Equals<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B 
 // The import is only used here, so it is elided from the published `.d.ts`.
 true satisfies Equals<GetPlatformProxyOptions, WranglerGetPlatformProxyOptions>;
 
-let initOpenNextCloudflareForDevHasBeenCalled = false;
+let initOpenNextCloudflareForDevPromise: Promise<void> | undefined;
 
 /**
  * Performs some initial setup to integrate as best as possible the local Next.js dev server (run via `next dev`)
  * with the open-next Cloudflare adapter
  *
- * Note: this function should only be called inside the Next.js config file, and although async it doesn't need to be `await`ed
+ * Note: this function should only be called inside the Next.js config file, and although it returns a promise it doesn't need to be `await`ed
+ *
+ * Only the first call in a process is used, later calls warn and return the first call's promise.
+ * Initializing twice would start competing Workers runtimes.
+ *
  * @param options options on how the function should operate and if/where to persist the platform data
+ * @returns a promise resolved once the initialization is complete or skipped
  */
 export function initOpenNextCloudflareForDev(options?: GetPlatformProxyOptions): Promise<void> {
-	if (initOpenNextCloudflareForDevHasBeenCalled) {
-		throw new Error(
-			`\n\nERROR: \`initOpenNextCloudflareForDev\` was called more than once in the same process.\n` +
-				`It should be called exactly once, at the top of your Next.js config file.\n` +
-				`Multiple calls start competing Workers runtimes, which fail with an obscure workerd \`SQLITE_BUSY\` error.\n`
+	if (initOpenNextCloudflareForDevPromise) {
+		console.warn(
+			"`initOpenNextCloudflareForDev` should only be called once, at the top of your Next.js config file. Subsequent calls are ignored."
 		);
 	}
-	initOpenNextCloudflareForDevHasBeenCalled = true;
-
-	return initOpenNextCloudflareForDevImpl(options);
+	initOpenNextCloudflareForDevPromise ??= initOpenNextCloudflareForDevImpl(options);
+	return initOpenNextCloudflareForDevPromise;
 }
 
-async function initOpenNextCloudflareForDevImpl(options?: GetPlatformProxyOptions) {
+/**
+ * Implementation of `initOpenNextCloudflareForDev`.
+ *
+ * The initialization is skipped when `shouldContextInitializationRun` returns `false`.
+ *
+ * @param options options on how the function should operate and if/where to persist the platform data
+ * @returns a promise resolved once the initialization is complete or skipped
+ */
+async function initOpenNextCloudflareForDevImpl(options?: GetPlatformProxyOptions): Promise<void> {
 	const shouldInitializationRun = shouldContextInitializationRun();
 	if (!shouldInitializationRun) return;
 

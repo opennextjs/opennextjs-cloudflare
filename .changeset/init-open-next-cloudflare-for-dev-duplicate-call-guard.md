@@ -2,6 +2,6 @@
 "@opennextjs/cloudflare": patch
 ---
 
-fix: throw a clear error when `initOpenNextCloudflareForDev` is called more than once
+fix: ignore repeated `initOpenNextCloudflareForDev` calls with a warning
 
-Calling `initOpenNextCloudflareForDev` twice in the same process made the Workers runtime fail to start with an obscure workerd `SQLITE_BUSY` error. The second call now throws an error that names the function and points at the Next.js config file.
+Calling `initOpenNextCloudflareForDev` more than once in the Next.js config file made `next dev` crash with `SQLite failed; database is locked: SQLITE_BUSY` and `The Workers runtime failed to start`. Only the first call is now used, subsequent calls log a warning and are ignored.
