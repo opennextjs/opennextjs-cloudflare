@@ -7,12 +7,20 @@ import { getCrossPlatformPathRegex } from "@opennextjs/aws/utils/regex.js";
 
 import { normalizePath } from "../../../utils/normalize-path.js";
 
+/**
+ * Replace the dynamic chunk `require`s of the Turbopack runtime with a call to the generated
+ * `requireInlinedChunk` (see {@link inlineChunksFn}).
+ *
+ * The generated function must not be named `requireChunk`: Next.js 16.5 declares a
+ * `requireChunk(chunkPath, sourceModuleId)` in the runtime, which also installs the module
+ * factories of the chunk. A second declaration with the same name would shadow it.
+ */
 const inlineChunksRule = `
 rule:
   kind: call_expression
   pattern: require(resolved)
 fix:
-  requireChunk(chunkPath)
+  requireInlinedChunk(chunkPath)
 `;
 
 /**
@@ -458,11 +466,18 @@ function getInlinableChunks(tracedFiles: string[]): string[] {
 	return Array.from(chunks);
 }
 
+/**
+ * Generate a `requireInlinedChunk` function that maps a `.next`-relative chunk path to a
+ * statically-requirable chunk.
+ *
+ * @param tracedFiles The files traced by Next.js.
+ * @returns The code of the `requireInlinedChunk` function.
+ */
 function inlineChunksFn(tracedFiles: string[]) {
 	// From the outputs, we extract every chunks
 	const chunks = getInlinableChunks(tracedFiles);
 	return `
-  function requireChunk(chunkPath) {
+  function requireInlinedChunk(chunkPath) {
     switch(chunkPath) {
 ${chunks
 	.map(

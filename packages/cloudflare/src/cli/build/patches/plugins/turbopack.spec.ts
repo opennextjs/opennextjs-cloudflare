@@ -41,6 +41,33 @@ describe("patchTurbopackRuntime", () => {
 			'case "server/chunks/ssr/module.wasm": return (await import("C:/project/.open-next/server-functions/default/.next/server/chunks/ssr/module.wasm")).default;'
 		);
 	});
+
+	test("does not shadow the `requireChunk` declared by the Next 16.5 runtime", () => {
+		// Simplified from the `[turbopack]_runtime.js` emitted by Next 16.5
+		const code = `
+function loadRuntimeChunkPath(sourcePath, chunkPath) {
+    const resolved = path.resolve(RUNTIME_ROOT, chunkPath);
+    const chunkModules = require(resolved);
+    installCompressedModuleFactories(chunkModules, 0);
+}
+function requireChunk(chunkPath, sourceModuleId) {
+    const resolved = path.resolve(RUNTIME_ROOT, chunkPath);
+    const chunkModules = require(resolved);
+    installCompressedModuleFactories(chunkModules, 0);
+    return loadedChunk;
+}`;
+
+		const patched = patchTurbopackRuntimeCode({
+			code,
+			filePath: "/app/.open-next/server-functions/default/.next/server/chunks/ssr/[turbopack]_runtime.js",
+			tracedFiles: ["/app/.open-next/server-functions/default/.next/server/chunks/ssr/page.js"],
+		});
+
+		expect(patched.match(/function requireChunk\(.*?\)/g)).toEqual([
+			"function requireChunk(chunkPath, sourceModuleId)",
+		]);
+		expect(patched.match(/const chunkModules = requireInlinedChunk\(chunkPath\);/g)).toHaveLength(2);
+	});
 });
 
 describe("replaceLoadWebAssemblyModuleRule", () => {
