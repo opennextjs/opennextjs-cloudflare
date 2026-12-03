@@ -1,0 +1,28 @@
+{
+	"name": "cache-components",
+	"version": "0.1.0",
+	"private": true,
+	"scripts": {
+		"dev": "next dev --port 3005",
+		"build": "next build --webpack",
+		"start": "next start --port 3005",
+		"clean": "rm -rf .turbo node_modules .next .open-next",
+		"build:worker": "pnpm opennextjs-cloudflare build",
+		"preview:worker": "pnpm opennextjs-cloudflare preview",
+		"e2e": "playwright test -c e2e/playwright.config.ts"
+	},
+	"dependencies": {
+		"@opennextjs/cloudflare": "workspace:*",
+		"next": "catalog:e2e",
+		"react": "catalog:e2e",
+		"react-dom": "catalog:e2e"
+	},
+	"devDependencies": {
+		"@playwright/test": "catalog:",
+		"@types/node": "catalog:e2e",
+		"@types/react": "catalog:e2e",
+		"@types/react-dom": "catalog:e2e",
+		"typescript": "catalog:",
+		"wrangler": "catalog:"
+	}
+}
