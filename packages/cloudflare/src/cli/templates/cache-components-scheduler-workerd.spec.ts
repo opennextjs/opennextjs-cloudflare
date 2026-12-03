@@ -63,7 +63,7 @@ async function startWorker(compatibilityFlags: string[] = []) {
 	};
 }
 
-it("drains each stage before native timers and starts each render with fresh checkpoints", async () => {
+it("drains every stage before native timers across repeated renders", async () => {
 	const run = await startWorker();
 
 	const order = [
@@ -78,7 +78,6 @@ it("drains each stage before native timers and starts each render with fresh che
 		"last",
 		"timer",
 	];
-	// These renders collectively exceed the scheduler's per-task checkpoint budget.
 	expect(await run("/repeated-stage-order")).toEqual(Array.from({ length: 24 }, () => order));
 });
 
@@ -105,11 +104,10 @@ it("keeps stages in one task with the checkpoint compatibility flag disabled", a
 	expect(await run("/bounded")).toEqual(["ticks done", "next stage", "promises done", "timer"]);
 });
 
-it("keeps stages in one task when a render uses up the checkpoint budget", async () => {
+it("drains the final promise chain after 80 tick waves before advancing the stage", async () => {
 	const run = await startWorker();
 
-	// This render has more tick waves than the scheduler can settle with checkpoints.
-	expect(await run("/exhausted")).toEqual(["ticks done", "next stage", "promises done", "timer"]);
+	expect(await run("/many-tick-waves")).toEqual(["ticks done", "promises done", "next stage", "timer"]);
 });
 
 it(

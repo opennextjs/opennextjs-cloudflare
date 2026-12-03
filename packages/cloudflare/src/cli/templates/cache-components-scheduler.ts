@@ -5,8 +5,8 @@
  *
  * With `unhandled_rejection_after_microtask_checkpoint`, workerd dispatches promise rejection events
  * after draining the microtask queue. The listener in `init.ts` forwards the runner's own events.
- * Without the flag or after the checkpoint budget runs out, a bounded microtask wait can advance the
- * stage early. The runner still completes its stages before returning to the event loop.
+ * Without the flag, a bounded microtask wait can advance the stage early. The runner still
+ * completes its stages before returning to the event loop.
  *
  * See https://github.com/cloudflare/workerd/issues/7687
  */
@@ -27,7 +27,6 @@ type StageGroup = {
 	requestContext: unknown;
 	ticks: Task[];
 	immediates: CapturedImmediate[];
-	checkpoints: number;
 	pendingCheckpoint?: { signal: Promise<unknown>; resolve: Task; reject: (error: Error) => void };
 };
 
@@ -35,13 +34,6 @@ type StageGroup = {
 type CheckpointHub = { onCheckpoint?: (signal: Promise<unknown>) => void };
 
 type NextOriginals = { setImmediate: unknown; clearImmediate: unknown; nextTick: unknown };
-
-// workerd before 1.20261201.1 runs at most 64 extra checkpoints per task. Leave some available
-// for runtime and application work on those versions.
-const MAX_CHECKPOINTS_PER_TASK = 56;
-
-// Checkpoints that may separate two immediates. The rest is kept for the end of the stages.
-const TASK_SEPARATION_CHECKPOINTS = 24;
 
 // React schedules its next immediate within a few microtasks of the previous one.
 const NEARBY_MICROTASKS = 64;
@@ -219,7 +211,6 @@ if (checkpointHub) {
 function microtaskCheckpoint(group: StageGroup): Promise<void> {
 	return new Promise((resolve, reject) => {
 		group.pendingCheckpoint = { signal: Promise.reject(CHECKPOINT), resolve, reject };
-		group.checkpoints++;
 	});
 }
 
@@ -240,20 +231,13 @@ async function settle(group: StageGroup, hasCheckpoint: boolean): Promise<void> 
 
 	for (;;) {
 		runTicks(group);
-		const hasPendingImmediate = hasImmediate(group);
-		const limit = hasPendingImmediate ? TASK_SEPARATION_CHECKPOINTS : MAX_CHECKPOINTS_PER_TASK;
 
-		if (hasCheckpoint && group.checkpoints < limit) {
+		if (hasCheckpoint) {
 			await microtaskCheckpoint(group);
-		} else if (!hasPendingImmediate) {
+		} else if (!hasImmediate(group)) {
 			if (await waitMicrotasks(QUIET_MICROTASKS, () => !hasTicks() && hasImmediate(group))) continue;
 		} else if (await waitMicrotasks(NEARBY_MICROTASKS, hasTicks)) {
-			// Reserve the remaining checkpoints for ticks and stage boundaries.
-			if (hasCheckpoint && group.checkpoints < MAX_CHECKPOINTS_PER_TASK) {
-				await microtaskCheckpoint(group);
-			} else {
-				await waitMicrotasks(QUIET_MICROTASKS);
-			}
+			await waitMicrotasks(QUIET_MICROTASKS);
 		}
 
 		if (hasTicks()) continue;
@@ -308,12 +292,11 @@ export function runInSequentialTasks<T>(first: () => T, ...rest: Array<() => voi
 		requestContext: globals[REQUEST_CONTEXT],
 		ticks: [],
 		immediates: [],
-		checkpoints: 0,
 	};
 	const runInContext = AsyncLocalStorage.snapshot();
 
 	return new Promise<T>((resolve, reject) => {
-		// Start with a fresh checkpoint budget after any running stages have settled.
+		// Give each render its own workerd task.
 		nativeSetImmediate(() => {
 			runStages(first, rest, group, runInContext).then(resolve, reject);
 		});

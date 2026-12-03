@@ -74,7 +74,7 @@ async function cancelledImmediates() {
 	return order;
 }
 
-async function boundedStageOrder(ticks) {
+async function tickStageOrder(ticks) {
 	const order = [];
 	let timer;
 	let promises;
@@ -147,8 +147,8 @@ const scenarios = {
 	"/repeated-stage-order": repeatedStageOrder,
 	"/immediate-order": immediateOrder,
 	"/cancelled-immediates": cancelledImmediates,
-	"/bounded": () => boundedStageOrder(0),
-	"/exhausted": () => boundedStageOrder(80),
+	"/bounded": () => tickStageOrder(0),
+	"/many-tick-waves": () => tickStageOrder(80),
 	"/nested-rejections": nestedRejections,
 };
 
