@@ -100,6 +100,8 @@ async function boundedStageOrder(ticks) {
 }
 
 async function nestedRejections() {
+	const checkpointHub = globalThis[Symbol.for("__opennext-microtask-checkpoint__")];
+	const forwardCheckpoint = checkpointHub.onCheckpoint;
 	const rejections = [];
 	const handleRejection = (event) => {
 		event.preventDefault();
@@ -111,6 +113,10 @@ async function nestedRejections() {
 	addEventListener("unhandledrejection", handleRejection);
 
 	try {
+		// Exercise recovery even on workerd versions that deliver checkpoints after nested rejections.
+		checkpointHub.onCheckpoint = () => {
+			checkpointHub.onCheckpoint = forwardCheckpoint;
+		};
 		const renders = await Promise.allSettled([
 			runInSequentialTasks(
 				() => {
@@ -131,6 +137,7 @@ async function nestedRejections() {
 			),
 		};
 	} finally {
+		checkpointHub.onCheckpoint = forwardCheckpoint;
 		removeEventListener("unhandledrejection", handleRejection);
 	}
 }

@@ -36,8 +36,8 @@ type CheckpointHub = { onCheckpoint?: (signal: Promise<unknown>) => void };
 
 type NextOriginals = { setImmediate: unknown; clearImmediate: unknown; nextTick: unknown };
 
-// workerd runs the first checkpoint of a task and at most 64 more. A callback that is still queued
-// after the last one runs in a later task, where workerd can cancel the request as hung.
+// workerd before 1.20261201.1 runs at most 64 extra checkpoints per task. Leave some available
+// for runtime and application work on those versions.
 const MAX_CHECKPOINTS_PER_TASK = 56;
 
 // Checkpoints that may separate two immediates. The rest is kept for the end of the stages.

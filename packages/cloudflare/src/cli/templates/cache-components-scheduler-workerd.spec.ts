@@ -78,7 +78,7 @@ it("drains each stage before native timers and starts each render with fresh che
 		"last",
 		"timer",
 	];
-	// A Worker request uses more checkpoints across these renders than one workerd task can use.
+	// These renders collectively exceed the scheduler's per-task checkpoint budget.
 	expect(await run("/repeated-stage-order")).toEqual(Array.from({ length: 24 }, () => order));
 });
 
@@ -108,7 +108,7 @@ it("keeps stages in one task with the checkpoint compatibility flag disabled", a
 it("keeps stages in one task when a render uses up the checkpoint budget", async () => {
 	const run = await startWorker();
 
-	// The render has more tick waves than workerd can give it in checkpoints.
+	// This render has more tick waves than the scheduler can settle with checkpoints.
 	expect(await run("/exhausted")).toEqual(["ticks done", "next stage", "promises done", "timer"]);
 });
 
