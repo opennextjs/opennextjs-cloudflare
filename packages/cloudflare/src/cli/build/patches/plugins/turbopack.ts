@@ -73,25 +73,32 @@ fix: |-
  *
  * The emitted code is minified, so the rule matches on the shape of the helper rather than on its
  * name: an async function taking the chunk path as its only parameter and returning the result of
- * `WebAssembly.compileStreaming(...)`.
+ * `WebAssembly.compileStreaming(...)`. Only the body is replaced because Next.js 16.3 and 16.4 emit
+ * a function declaration while Next.js 16.5 emits an anonymous function expression.
  *
  * See https://github.com/opennextjs/opennextjs-cloudflare/issues/1342
  */
 export const replaceCompileModuleRule = `
 rule:
-  all:
-    - pattern:
-        context: async function $NAME($PATH) { $$$BODY }
-        selector: function_declaration
-    - has:
-        field: body
-        has:
-          kind: return_statement
-          has:
-            pattern: WebAssembly.compileStreaming($$$)
-            stopBy: end
+  kind: statement_block
+  inside:
+    field: body
+    any:
+      - kind: function_declaration
+      - kind: function_expression
+    regex: ^async
+    has:
+      field: parameters
+      pattern:
+        context: function f($PATH) {}
+        selector: formal_parameters
+  has:
+    kind: return_statement
+    has:
+      pattern: WebAssembly.compileStreaming($$$)
+      stopBy: end
 fix: |-
-  async function $NAME($PATH) {
+  {
     return loadWasmChunk($PATH);
   }
 `;
@@ -103,24 +110,30 @@ fix: |-
  * `WebAssembly.instantiateStreaming` is not supported by workerd either, so the chunk is loaded
  * with the generated `loadWasmChunk` and instantiated with the synchronous `WebAssembly.instantiate`.
  *
- * The rule matches an async function taking the chunk path and the imports as parameters, and
- * declaring a variable from the result of `WebAssembly.instantiateStreaming(...)`.
+ * The rule matches the body of an async function taking the chunk path and the imports as parameters,
+ * and declaring a variable from the result of `WebAssembly.instantiateStreaming(...)`.
  */
 export const replaceInstantiateModuleRule = `
 rule:
-  all:
-    - pattern:
-        context: async function $NAME($PATH, $IMPORTS) { $$$BODY }
-        selector: function_declaration
-    - has:
-        field: body
-        has:
-          kind: lexical_declaration
-          has:
-            pattern: WebAssembly.instantiateStreaming($$$)
-            stopBy: end
+  kind: statement_block
+  inside:
+    field: body
+    any:
+      - kind: function_declaration
+      - kind: function_expression
+    regex: ^async
+    has:
+      field: parameters
+      pattern:
+        context: function f($PATH, $IMPORTS) {}
+        selector: formal_parameters
+  has:
+    kind: lexical_declaration
+    has:
+      pattern: WebAssembly.instantiateStreaming($$$)
+      stopBy: end
 fix: |-
-  async function $NAME($PATH, $IMPORTS) {
+  {
     const module = await loadWasmChunk($PATH);
     const { exports } = await WebAssembly.instantiate(module, $IMPORTS);
     return exports;

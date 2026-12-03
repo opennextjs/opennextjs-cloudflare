@@ -129,9 +129,25 @@ async function compileModule(chunkPath) {
 		const patched = patchCode(code, replaceCompileModuleRule);
 
 		expect(patched).not.toContain("WebAssembly.compileStreaming");
-		expect(patched).toContain("async function b(b) {\n  return loadWasmChunk(b);\n}");
+		expect(patched).toContain("async function b(b){\n  return loadWasmChunk(b);\n}");
 		// The chunk path registration is left untouched.
 		expect(patched).toContain('a.q("server/chunks/ssr/query_compiler_bg.wasm")');
+	});
+
+	// Emission of `[turbopack-wasm]/node/loadWasm.ts` in a Next 16.5.0 chunk, with a shortened wasm path.
+	test("rewrites the anonymous `compileModule` helper emitted by Next 16.5", () => {
+		const code = `module.exports=[7479,a=>{"use strict";return a.a(async(b,c)=>{try{var d=a.i(6876),e=a.i(66545);let b=await (0,d.f)(e.default);a.s(["default",0,b]),c()}catch(a){c(a)}},!0)},6876,a=>{"use strict";a.s(["f",0,async function(b){let c=function(b){let{createReadStream:c}=a.r(22734),{Readable:d}=a.r(88947),e=c(function(b){let{resolve:c}=a.r(14747);return c(a.w,b)}(b));return new Response(d.toWeb(e),{headers:{"content-type":"application/wasm"}})}(b);return await WebAssembly.compileStreaming(c)}])},22734,(a,b,c)=>{b.exports=a.x("fs",()=>require("fs"))},14747,(a,b,c)=>{b.exports=a.x("path",()=>require("path"))},88947,(a,b,c)=>{b.exports=a.x("stream",()=>require("stream"))},66545,function(a){a.q("server/chunks/ssr/query_compiler_bg.wasm")}];`;
+
+		const patched = patchCode(code, replaceCompileModuleRule);
+
+		expect(patched).not.toContain("WebAssembly.compileStreaming");
+		expect(patched).toContain('a.s(["f",0,async function(b){\n  return loadWasmChunk(b);\n}])');
+		expect(patched).toContain('a.q("server/chunks/ssr/query_compiler_bg.wasm")');
+	});
+
+	test("does not rewrite a function taking more than the chunk path", () => {
+		const code = `async function f(a, b) { return await WebAssembly.compileStreaming(a); }`;
+		expect(patchCode(code, replaceCompileModuleRule)).not.toContain("loadWasmChunk");
 	});
 });
 
@@ -151,6 +167,17 @@ async function instantiate(chunkPath, imports) {
 			  return exports;
 			}
 			"
+		`);
+	});
+
+	test("rewrites the anonymous `instantiate` helper emitted by Next 16.5", () => {
+		const code = `a.s(["i",0,async function(b,c){let d=r(b),{instance:e}=await WebAssembly.instantiateStreaming(d,c);return e.exports}]);`;
+		expect(patchCode(code, replaceInstantiateModuleRule)).toMatchInlineSnapshot(`
+			"a.s(["i",0,async function(b,c){
+			  const module = await loadWasmChunk(b);
+			  const { exports } = await WebAssembly.instantiate(module, c);
+			  return exports;
+			}]);"
 		`);
 	});
 });
