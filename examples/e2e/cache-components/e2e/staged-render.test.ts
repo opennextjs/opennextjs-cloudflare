@@ -29,13 +29,13 @@ test("the staged-render link triggers a runtime prefetch", async ({ page }) => {
 });
 
 test("a runtime prefetch includes the deepest request-dependent content", async ({ request }) => {
+	const slug = randomUUID();
+	const body = await runtimePrefetch(request, `/staged-render/${slug}`);
+
 	test.fail(
 		true,
 		"workerd can truncate the prefetch before the leaf settles. See https://github.com/opennextjs/opennextjs-cloudflare/pull/1318."
 	);
-	const slug = randomUUID();
-	const body = await runtimePrefetch(request, `/staged-render/${slug}`);
-
 	expect(body).toContain(`Deep shell complete: ${slug}`);
 });
 

@@ -3,9 +3,9 @@
 	"version": "0.1.0",
 	"private": true,
 	"scripts": {
-		"dev": "next dev --port 3005",
+		"dev": "next dev --port 3004",
 		"build": "next build --webpack",
-		"start": "next start --port 3005",
+		"start": "next start --port 3004",
 		"clean": "rm -rf .turbo node_modules .next .open-next",
 		"build:worker": "pnpm opennextjs-cloudflare build",
 		"preview:worker": "pnpm opennextjs-cloudflare preview",
@@ -22,7 +22,7 @@
 		"@types/node": "catalog:e2e",
 		"@types/react": "catalog:e2e",
 		"@types/react-dom": "catalog:e2e",
-		"typescript": "catalog:",
+		"typescript": "catalog:default",
 		"wrangler": "catalog:"
 	}
 }
