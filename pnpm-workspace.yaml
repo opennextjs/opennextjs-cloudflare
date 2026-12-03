@@ -9,12 +9,12 @@ packages:
 
 overrides:
   # Prevent Wrangler's peer auto-install from resolving beyond the reviewed types release.
-  "@cloudflare/workers-types": 5.20261007.1
+  "@cloudflare/workers-types": 5.20261201.1
   # Keep Next.js optional peer contexts on the same reviewed Playwright/browser release.
   "@playwright/test": 1.63.0
 
 catalog:
-  "@cloudflare/workers-types": ^5.20261007.1
+  "@cloudflare/workers-types": ^5.20261201.1
   "@dotenvx/dotenvx": ^2.33.0
   "@eslint/js": ^9.39.5
   "@playwright/test": ^1.63.0
@@ -42,7 +42,7 @@ catalog:
   typescript: ^5.9.3
   typescript-eslint: ^8.73.0
   vitest: ^4.1.11
-  wrangler: ^4.148.0
+  wrangler: ^4.171.0
   yargs: ^18.2.0
 
 catalogs:

@@ -18,7 +18,7 @@ import type { IncrementalCache, TagCache } from "@opennextjs/aws/types/overrides
 import { globSync } from "glob";
 import { tqdm } from "ts-tqdm";
 import type { Unstable_Config as WranglerConfig } from "wrangler";
-import type yargs from "yargs";
+import type { Argv } from "yargs";
 
 import {
 	BINDING_NAME as KV_CACHE_BINDING_NAME,
@@ -817,7 +817,7 @@ function populateStaticAssetsIncrementalCache(options: BuildOptions) {
  *
  * Consumes 2 positional parameters.
  */
-export function addPopulateCacheCommand<T extends yargs.Argv>(y: T) {
+export function addPopulateCacheCommand<T extends Argv>(y: T) {
 	return y.command("populateCache", "Populate the cache for a built Next.js app", (c) =>
 		c
 			.command(
@@ -836,7 +836,7 @@ export function addPopulateCacheCommand<T extends yargs.Argv>(y: T) {
 	);
 }
 
-export function withPopulateCacheOptions<T extends yargs.Argv>(args: T) {
+export function withPopulateCacheOptions<T extends Argv>(args: T) {
 	return withWranglerOptions(args)
 		.options("cacheChunkSize", {
 			type: "number",
