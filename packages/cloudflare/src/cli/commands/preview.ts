@@ -1,6 +1,12 @@
+import { existsSync } from "node:fs";
+import path from "node:path";
+
+import { loadConfig } from "@opennextjs/aws/adapters/config/util.js";
+import { type BuildOptions, compareSemver, getPackagePath } from "@opennextjs/aws/build/helper.js";
 import logger from "@opennextjs/aws/logger.js";
 import type { Argv } from "yargs";
 
+import { needsCacheComponentsScheduler } from "../build/patches/plugins/cache-components.js";
 import { populateCache, withPopulateCacheOptions } from "./populate-cache.js";
 import { getEnvFromPlatformProxy } from "./utils/helpers.js";
 import { runWrangler } from "./utils/run-wrangler.js";
@@ -12,6 +18,33 @@ import {
 	retrieveCompiledConfig,
 	withWranglerPassthroughArgs,
 } from "./utils/utils.js";
+
+const minimumCacheComponentsWrangler = "4.171.0";
+
+/** Checks the Wrangler version only for local previews that use the scheduler. */
+async function ensureLocalPreviewSupported(buildOpts: BuildOptions) {
+	const {
+		default: { version },
+	} = await import("wrangler/package.json", { with: { type: "json" } });
+	if (!compareSemver(version, "<", minimumCacheComponentsWrangler)) return;
+
+	const nextDir = path.join(
+		buildOpts.outputDir,
+		"server-functions",
+		"default",
+		getPackagePath(buildOpts),
+		".next"
+	);
+	// Read the config from the built Worker, since the source app may have changed since the build.
+	if (
+		existsSync(path.join(nextDir, "required-server-files.json")) &&
+		needsCacheComponentsScheduler(buildOpts, loadConfig(nextDir))
+	) {
+		throw new Error(
+			`Local Cache Components previews require Wrangler ${minimumCacheComponentsWrangler} or later. Found Wrangler ${version}.`
+		);
+	}
+}
 
 /**
  * Implementation of the `opennextjs-cloudflare preview` command.
@@ -25,6 +58,8 @@ export async function previewCommand(
 
 	const { config } = await retrieveCompiledConfig();
 	const buildOpts = getNormalizedOptions(config);
+
+	if (!args.remote) await ensureLocalPreviewSupported(buildOpts);
 
 	const wranglerConfig = await readWranglerConfig(args);
 	const envVars = await getEnvFromPlatformProxy(
