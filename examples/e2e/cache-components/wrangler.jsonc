@@ -1,7 +1,7 @@
 {
 	"$schema": "node_modules/wrangler/config-schema.json",
-	"main": ".open-next/worker.js",
-	"name": "experimental",
+	"name": "cache-components",
+	"main": "worker.js",
 	"compatibility_date": "2026-08-01",
 	"compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
 	"assets": {
@@ -32,13 +32,17 @@
 	"r2_buckets": [
 		{
 			"binding": "NEXT_INC_CACHE_R2_BUCKET",
-			"bucket_name": "cache"
+			"bucket_name": "cache-components-cache"
 		}
 	],
 	"services": [
 		{
 			"binding": "WORKER_SELF_REFERENCE",
-			"service": "experimental"
+			"service": "cache-components"
+		},
+		{
+			"binding": "UNTRACKED_IO",
+			"service": "cache-components"
 		}
 	]
 }

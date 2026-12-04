@@ -1,16 +1,14 @@
 {
-	"name": "experimental",
+	"name": "cache-components",
 	"version": "0.1.0",
 	"private": true,
 	"scripts": {
-		"dev": "next dev --turbopack --port 3004",
+		"dev": "next dev --port 3004",
 		"build": "next build --webpack",
 		"start": "next start --port 3004",
-		"lint": "next lint",
 		"clean": "rm -rf .turbo node_modules .next .open-next",
 		"build:worker": "pnpm opennextjs-cloudflare build",
 		"preview:worker": "pnpm opennextjs-cloudflare preview",
-		"preview": "pnpm build:worker && pnpm preview:worker",
 		"e2e": "playwright test -c e2e/playwright.config.ts"
 	},
 	"dependencies": {
