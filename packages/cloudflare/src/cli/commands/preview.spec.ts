@@ -6,7 +6,12 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { previewCommand } from "./preview.js";
 
-const fixture = vi.hoisted(() => ({ directory: "", adapterWrangler: "", appWrangler: "" }));
+const fixture = vi.hoisted(() => ({
+	directory: "",
+	adapterWrangler: "",
+	appWrangler: "",
+	previewLogLevel: "",
+}));
 
 vi.mock("wrangler/package.json", () => ({
 	default: {
@@ -31,11 +36,15 @@ vi.mock("./utils/utils.js", () => ({
 vi.mock("./utils/helpers.js", () => ({ getEnvFromPlatformProxy: async () => ({}) }));
 vi.mock("./populate-cache.js", () => ({ populateCache: async () => {} }));
 vi.mock("./utils/run-wrangler.js", () => ({
-	runWrangler: (_options: unknown, args: string[]) => ({
-		success: true,
-		stdout: args[0] === "--version" ? `${fixture.appWrangler}\n` : "",
-		stderr: "",
-	}),
+	runWrangler: (_options: unknown, args: string[], options: { env?: Record<string, string> }) => {
+		const logLevel = options.env?.WRANGLER_LOG ?? process.env.WRANGLER_LOG ?? "log";
+		if (args[0] === "--version") {
+			const stdout = logLevel === "warn" ? "" : `${fixture.appWrangler}\n`;
+			return { success: true, stdout, stderr: "" };
+		}
+		fixture.previewLogLevel = logLevel;
+		return { success: true, stdout: "", stderr: "" };
+	},
 }));
 
 beforeEach(async () => {
@@ -49,6 +58,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+	vi.unstubAllEnvs();
 	await rm(fixture.directory, { recursive: true, force: true });
 });
 
@@ -68,4 +78,12 @@ it("rejects an old app Wrangler even when the adapter resolves a newer copy", as
 	await expect(previewCommand(localPreviewArgs)).rejects.toThrow(
 		"Local Cache Components previews require Wrangler 4.171.0 or later. Found Wrangler 4.149.0."
 	);
+});
+
+it("starts a Cache Components preview with quiet Wrangler logging", async () => {
+	fixture.appWrangler = "4.171.0";
+	vi.stubEnv("WRANGLER_LOG", "warn");
+
+	await expect(previewCommand(localPreviewArgs)).resolves.toBeUndefined();
+	expect(fixture.previewLogLevel).toBe("warn");
 });

@@ -39,7 +39,11 @@ function ensureLocalPreviewSupported(buildOpts: BuildOptions) {
 	}
 
 	// Use the same package manager and working directory as `wrangler dev`.
-	const { success, stdout, stderr } = runWrangler(buildOpts, ["--version"], { logging: "none" });
+	const { success, stdout, stderr } = runWrangler(buildOpts, ["--version"], {
+		logging: "none",
+		// Wrangler's logger can hide the version even when the command succeeds.
+		env: { WRANGLER_LOG: "log" },
+	});
 	const version = stdout.match(/^[ \t]*(\d+\.\d+\.\d+)[ \t]*\r?$/m)?.[1];
 	if (!success || !version) {
 		throw new Error(
