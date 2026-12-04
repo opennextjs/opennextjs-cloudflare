@@ -2,4 +2,4 @@
 "@opennextjs/cloudflare": patch
 ---
 
-fix: accept `CF_PREVIEW_DOMAIN` with the `.workers.dev` suffix
+fix: accept the `.workers.dev` suffix for `CF_PREVIEW_DOMAIN`
