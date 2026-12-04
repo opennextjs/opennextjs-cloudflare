@@ -60,7 +60,6 @@ export function maybeGetSkewProtectionResponse(request: Request): Promise<Respon
 		}
 
 		const versionDomain = version.split("-")[0];
-		// Accept `CF_PREVIEW_DOMAIN` with or without the `.workers.dev` suffix
 		const previewDomain = process.env.CF_PREVIEW_DOMAIN?.replace(/\.workers\.dev$/, "");
 		const hostname = `${versionDomain}-${process.env.CF_WORKER_NAME}.${previewDomain}.workers.dev`;
 		url.hostname = hostname;
