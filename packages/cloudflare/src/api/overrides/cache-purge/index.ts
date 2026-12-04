@@ -1,7 +1,7 @@
 import { error } from "@opennextjs/aws/adapters/logger.js";
 import type { CDNInvalidationHandler } from "@opennextjs/aws/types/overrides.js";
 
-import { getCloudflareContext } from "../../cloudflare-context.js";
+import { getCloudflareContext, type OpenNextCloudflareEnv } from "../../cloudflare-context.js";
 import { debugCache, requestPurgeCacheByTags } from "../internal.js";
 
 interface PurgeOptions {
@@ -19,7 +19,7 @@ interface PurgeOptions {
  * @returns A promise that resolves after a successful purge.
  * @throws When credentials are missing, the request is rate limited, or the purge fails.
  */
-async function purgeTagsDirectly(env: CloudflareEnv, tags: string[]): Promise<void> {
+async function purgeTagsDirectly(env: OpenNextCloudflareEnv, tags: string[]): Promise<void> {
 	const result = await requestPurgeCacheByTags(env, tags);
 	if (result.status !== "purge-success") {
 		throw new Error(`Cloudflare cache purge failed: ${result.status} - ${result.message}`);

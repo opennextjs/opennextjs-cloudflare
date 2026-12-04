@@ -84,7 +84,7 @@ Things that will waste your time:
 - **Imports are sorted by `simple-import-sort`.** Let eslint reorder them.
 - **Dependency versions live in `pnpm-workspace.yaml` under `catalog:`.** When adding a shared dep, add it to the catalog and reference it as `"catalog:"` in the package.json. Don't pin versions inline when a catalog entry already exists.
 - **`packages/cloudflare` ships to users**. Be deliberate about adding runtime `dependencies`. Prefer `devDependencies`, inlining small helpers, or moving logic into code that only runs in the CLI.
-- **`CloudflareEnv` is augmented globally** in `src/api/cloudflare-context.ts`. New bindings that users configure should be declared there with a comment explaining what they're for.
+- **Adapter bindings live in `OpenNextEnv`** in `src/api/cloudflare-context.ts`, not in the global `CloudflareEnv` (which projects generate with `wrangler types`). New bindings that users configure should be declared there with a comment explaining what they're for. Internal code takes `OpenNextCloudflareEnv` (`CloudflareEnv & OpenNextEnv`).
 - **User-facing logs** go through `@opennextjs/aws`'s logger, not `console.*`. Warn (don't throw) when experimental features are used.
 
 ## Where things tend to go wrong
