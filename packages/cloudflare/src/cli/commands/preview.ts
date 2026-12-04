@@ -22,12 +22,7 @@ import {
 const minimumCacheComponentsWrangler = "4.171.0";
 
 /** Checks the Wrangler version only for local previews that use the scheduler. */
-async function ensureLocalPreviewSupported(buildOpts: BuildOptions) {
-	const {
-		default: { version },
-	} = await import("wrangler/package.json", { with: { type: "json" } });
-	if (!compareSemver(version, "<", minimumCacheComponentsWrangler)) return;
-
+function ensureLocalPreviewSupported(buildOpts: BuildOptions) {
 	const nextDir = path.join(
 		buildOpts.outputDir,
 		"server-functions",
@@ -37,9 +32,21 @@ async function ensureLocalPreviewSupported(buildOpts: BuildOptions) {
 	);
 	// Read the config from the built Worker, since the source app may have changed since the build.
 	if (
-		existsSync(path.join(nextDir, "required-server-files.json")) &&
-		needsCacheComponentsScheduler(buildOpts, loadConfig(nextDir))
+		!existsSync(path.join(nextDir, "required-server-files.json")) ||
+		!needsCacheComponentsScheduler(buildOpts, loadConfig(nextDir))
 	) {
+		return;
+	}
+
+	// Use the same package manager and working directory as `wrangler dev`.
+	const { success, stdout, stderr } = runWrangler(buildOpts, ["--version"], { logging: "none" });
+	const version = stdout.match(/^[ \t]*(\d+\.\d+\.\d+)[ \t]*\r?$/m)?.[1];
+	if (!success || !version) {
+		throw new Error(
+			`Could not determine the Wrangler version for this local Cache Components preview.${stderr ? `\n${stderr.trim()}` : ""}`
+		);
+	}
+	if (compareSemver(version, "<", minimumCacheComponentsWrangler)) {
 		throw new Error(
 			`Local Cache Components previews require Wrangler ${minimumCacheComponentsWrangler} or later. Found Wrangler ${version}.`
 		);
@@ -59,7 +66,7 @@ export async function previewCommand(
 	const { config } = await retrieveCompiledConfig();
 	const buildOpts = getNormalizedOptions(config);
 
-	if (!args.remote) await ensureLocalPreviewSupported(buildOpts);
+	if (!args.remote) ensureLocalPreviewSupported(buildOpts);
 
 	const wranglerConfig = await readWranglerConfig(args);
 	const envVars = await getEnvFromPlatformProxy(
