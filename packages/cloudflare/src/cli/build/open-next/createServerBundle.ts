@@ -196,6 +196,7 @@ async function generateBundle(
 		awsPatches.patchFetchCacheSetMissingWaitUntil,
 		awsPatches.patchFetchCacheForISR,
 		awsPatches.patchUnstableCacheForISR,
+		awsPatches.patchIncrementalCacheForISR,
 		awsPatches.patchUseCacheForISR,
 		awsPatches.patchNextServer,
 		awsPatches.getEnvVarsPatch(options),
