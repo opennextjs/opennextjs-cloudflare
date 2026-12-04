@@ -7,6 +7,7 @@ import {
 	buildIdRule,
 	createCacheHandlerRule,
 	createComposableCacheHandlersRule,
+	disableMiddlewareConfigRule,
 	disableNodeMiddlewareRule,
 } from "./next-server.js";
 
@@ -429,6 +430,58 @@ return NextNodeServer;`
 				         var _this_renderOpts, _this_serverOptions;
 				         if (this._cachedPreviewManifest) {
 				             return this._cachedPreviewManifest;
+				"
+			`);
+	});
+
+	test("disable the middleware config (Next 16.5)", () => {
+		const next165ServerCode = `
+class NextNodeServer extends _baseserver.default {
+    async getMiddleware() {
+        const config = this.getMiddlewareConfig();
+        if (!config) return;
+    }
+    getMiddlewareConfig() {
+        if (process.env.NEXT_MINIMAL) return;
+        try {
+            const manifest = require((0, _path.join)(/* turbopackIgnore: true */ this.distDir, 'server', _constants.FUNCTIONS_CONFIG_MANIFEST));
+            return manifest.functions['/_middleware'];
+        } catch (err) {
+            if (!(0, _iserror.default)(err) || err.code !== 'ENOENT' && err.code !== 'MODULE_NOT_FOUND') {
+                throw err;
+            }
+        }
+    }
+}`;
+
+		expect(computePatchDiff("next-server.js", next165ServerCode, disableMiddlewareConfigRule))
+			.toMatchInlineSnapshot(`
+				"Index: next-server.js
+				===================================================================
+				--- next-server.js
+				+++ next-server.js
+				@@ -1,18 +1,9 @@
+				-
+				 class NextNodeServer extends _baseserver.default {
+				     async getMiddleware() {
+				         const config = this.getMiddlewareConfig();
+				         if (!config) return;
+				     }
+				     getMiddlewareConfig() {
+				-        if (process.env.NEXT_MINIMAL) return;
+				-        try {
+				-            const manifest = require((0, _path.join)(/* turbopackIgnore: true */ this.distDir, 'server', _constants.FUNCTIONS_CONFIG_MANIFEST));
+				-            return manifest.functions['/_middleware'];
+				-        } catch (err) {
+				-            if (!(0, _iserror.default)(err) || err.code !== 'ENOENT' && err.code !== 'MODULE_NOT_FOUND') {
+				-                throw err;
+				-            }
+				-        }
+				-    }
+				+  // patched by open next
+				+}
+				 }
+				\\ No newline at end of file
 				"
 			`);
 	});
