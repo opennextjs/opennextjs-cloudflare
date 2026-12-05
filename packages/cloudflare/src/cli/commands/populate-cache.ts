@@ -180,7 +180,9 @@ export function getCacheAssets(opts: BuildOptions): CacheAsset[] {
 			assets.push({
 				isFetch: true,
 				fullPath,
-				key: `/${keyParts.join("/")}`,
+				// Next.js queries the cache by the bare file name; keys are hashed, so a leading slash
+				// would upload under a key the runtime never looks up.
+				key: keyParts.join("/"),
 				buildId,
 			});
 		} else {
