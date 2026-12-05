@@ -11,6 +11,7 @@ import stream from "node:stream";
 import { error } from "@opennextjs/aws/adapters/logger.js";
 
 import { type EventLoop, hasMicrotaskCheckpoint, installEventLoop } from "./event-loop.js";
+import { installInMemoryBodies } from "./in-memory-bodies.js";
 // @ts-expect-error: resolved by wrangler build
 import * as nextEnvVars from "./next-env.mjs";
 
@@ -57,6 +58,8 @@ function setUpEventLoop(): { loop: EventLoop } | { error: Error } {
 			}
 		},
 	});
+	// Must run after `installEventLoop`, which captures native `Response` for turns.
+	installInMemoryBodies();
 	return { loop };
 }
 

@@ -159,6 +159,185 @@ async function bodyWindow(env) {
 	return { log };
 }
 
+/**
+ * Bodies held in memory, read in the first stage: a fetch cache hit, which Next.js builds from the bytes
+ * of the cache entry (next/src/server/lib/patch-fetch.ts, 16.5.0), the two responses that `cloneResponse`
+ * builds from its `body.tee()` (next/src/server/lib/clone-response.ts), and a string body.
+ */
+async function heldBodies(env) {
+	const log = [];
+	const warnings = [];
+	const cached = new TextEncoder().encode(JSON.stringify({ value: "cached" }));
+	await runInSequentialTasks(
+		[
+			() => {
+				log.push("task 1");
+				void env.BACKEND.fetch("http://backend/").then(() => log.push("external result"));
+				const hit = new Response(cached, { status: 200, headers: { "content-type": "application/json" } });
+				const init = { status: hit.status, statusText: hit.statusText, headers: hit.headers };
+				const [first, second] = hit.body.tee();
+				void new Response(first, init).json().then(({ value }) => log.push(`json ${value}`));
+				void new Response(second, init).text().then((text) => log.push(`text ${text.length}`));
+				void new Response("static body").arrayBuffer().then(() => log.push("string body read"));
+			},
+			() => log.push("task 2"),
+		],
+		warnings
+	);
+	log.push("stages done");
+	await new Promise((resolve) => globalThis.setTimeout(resolve, 20));
+	return { log, warnings };
+}
+
+/** Reads of `Response` bodies held in memory, and the same reads of `Request` bodies, which the runtime does. */
+async function heldBodySemantics() {
+	const sources = {
+		string: () => "héllo wörld",
+		"string with a byte order mark": () => "\ufeff{\"a\":1}",
+		"bytes with a byte order mark": () => new TextEncoder().encode("\ufeffbytes"),
+		"invalid UTF-8": () => new Uint8Array([0xff, 0xfe, 0x41]),
+		"view with an offset": () => new Uint8Array([1, 2, 3, 4, 5]).subarray(1, 4),
+		"array buffer": () => new Uint8Array([6, 7, 8]).buffer,
+		"not JSON": () => "not json",
+	};
+	const describe = async (value) => {
+		if (value instanceof ArrayBuffer) return { ArrayBuffer: [...new Uint8Array(value)] };
+		if (value instanceof Uint8Array) return { Uint8Array: [...value] };
+		if (value instanceof Blob) return { Blob: value.type, bytes: [...new Uint8Array(await value.arrayBuffer())] };
+		return value;
+	};
+	const settle = (promise) =>
+		promise.then(
+			(value) => describe(value),
+			(error) => ({ error: error.name })
+		);
+	const operations = {
+		arrayBuffer: (body) => settle(body.arrayBuffer()),
+		bytes: (body) => settle(body.bytes()),
+		text: (body) => settle(body.text()),
+		json: (body) => settle(body.json()),
+		blob: (body) => settle(body.blob()),
+		"read twice": async (body) => [await settle(body.text()), await settle(body.text())],
+		"read after getReader": (body) => (body.body.getReader(), settle(body.text())),
+		"clone, then read both": async (body) => [await settle(body.clone().text()), await settle(body.text())],
+	};
+	const results = { fixed: [], native: [], inMicrotasks: [], edgeCases: {} };
+	for (const [source, make] of Object.entries(sources)) {
+		for (const [operation, run] of Object.entries(operations)) {
+			const response = new Response(make());
+			let settled = false;
+			const outcome = run(response).then((value) => ((settled = true), value));
+			for (let i = 0; i < 100; i++) await null;
+			results.inMicrotasks.push(settled ? true : `${source}: ${operation}`);
+			results.fixed.push({ source, operation, outcome: await outcome, bodyUsed: response.bodyUsed });
+			// `Request` bodies are read by the runtime.
+			const request = new Request("http://worker/", { method: "POST", body: make() });
+			results.native.push({ source, operation, outcome: await run(request), bodyUsed: request.bodyUsed });
+		}
+	}
+
+	// Edge cases: disturbed stream, cancelled stream, source buffer mutation, nested tee.
+	const consumed = new Response("hello");
+	const reader = consumed.body.getReader();
+	await reader.read();
+	reader.releaseLock();
+	try {
+		new Response(consumed.body);
+		results.edgeCases.consumedStreamThrew = false;
+	} catch (error) {
+		results.edgeCases.consumedStreamThrew = error instanceof TypeError;
+	}
+
+	const cancelled = new Response("hello");
+	await cancelled.body.cancel();
+	try {
+		new Response(cancelled.body);
+		results.edgeCases.cancelledStreamThrew = false;
+	} catch (error) {
+		results.edgeCases.cancelledStreamThrew = error instanceof TypeError;
+	}
+
+	// Released reader without reading: still readable natively with exact bytes.
+	const touched = new Response("untouched");
+	touched.body.getReader().releaseLock();
+	results.edgeCases.touchedThenReleased = await touched.text();
+
+	const mutable = new Uint8Array([65, 66, 67]);
+	const fromMutable = new Response(mutable);
+	mutable[0] = 90;
+	results.edgeCases.mutatedSource = await fromMutable.text();
+
+	const nested = new Response("nested-tee");
+	const [b1, b2] = nested.body.tee();
+	const [b2a, b2b] = b2.tee();
+	results.edgeCases.nestedTee = [
+		await new Response(b1).text(),
+		await new Response(b2a).text(),
+		await new Response(b2b).text(),
+	];
+
+	// Detached ArrayBuffer and view: workerd builds an empty body without throwing.
+	const detached = new Uint8Array([1, 2, 3]);
+	structuredClone(detached.buffer, { transfer: [detached.buffer] });
+	results.edgeCases.detachedBuffer = [
+		await new Response(detached.buffer).text(),
+		await new Response(detached).text(),
+	];
+
+	// ArrayBuffer and TypedArray subclasses overriding `slice` or `byteOffset` match native bytes.
+	class BufferWithoutSlice extends ArrayBuffer {
+		slice() {
+			throw new Error("unexpected slice");
+		}
+	}
+	const customBuffer = new BufferWithoutSlice(2);
+	new Uint8Array(customBuffer).set(new TextEncoder().encode("bc"));
+	results.edgeCases.bufferSubclass = await new Response(customBuffer).text();
+
+	class SubView extends Uint8Array {
+		get byteOffset() {
+			return 0;
+		}
+	}
+	const subResponse = new Response(new SubView(new TextEncoder().encode("abcd").buffer, 1, 2));
+	const subClone = subResponse.clone();
+	const subReader = subClone.body.getReader();
+	const subStream = new TextDecoder().decode((await subReader.read()).value);
+	results.edgeCases.viewSubclass = { text: await subResponse.text(), stream: subStream };
+
+	// Null-prototype DataView still resolves from its internal slots without throwing.
+	const nullProtoView = new DataView(new TextEncoder().encode("abcd").buffer, 1, 2);
+	Object.setPrototypeOf(nullProtoView, null);
+	results.edgeCases.nullProtoDataView = await new Response(nullProtoView).text();
+
+	// Out-of-bounds views over a shrunk resizable ArrayBuffer match native workerd without throwing.
+	const oobDataViewBuf = new ArrayBuffer(8, { maxByteLength: 16 });
+	const oobDataView = new DataView(oobDataViewBuf, 4, 4);
+	oobDataViewBuf.resize(2);
+	results.edgeCases.outOfBoundsDataView = {
+		response: await new Response(oobDataView).text(),
+		native: await new Request("http://worker/", { method: "POST", body: oobDataView }).text(),
+	};
+
+	const oobTypedBuf = new ArrayBuffer(8, { maxByteLength: 16 });
+	const oobTyped = new Uint8Array(oobTypedBuf, 4, 4);
+	oobTypedBuf.resize(2);
+	results.edgeCases.outOfBoundsTypedArray = {
+		response: await new Response(oobTyped).text(),
+		native: await new Request("http://worker/", { method: "POST", body: oobTyped }).text(),
+	};
+
+	const resizedInBoundsBuf = new ArrayBuffer(8, { maxByteLength: 16 });
+	new Uint8Array(resizedInBoundsBuf).set(new TextEncoder().encode("abcd"));
+	const resizedInBoundsView = new DataView(resizedInBoundsBuf, 1);
+	resizedInBoundsBuf.resize(3);
+	const resizedInBoundsResp = new Response(resizedInBoundsView);
+	resizedInBoundsBuf.resize(0);
+	results.edgeCases.resizedInBoundsDataView = await resizedInBoundsResp.text();
+
+	return results;
+}
+
 /** Module-scope promise resolved inside member 1 while a built-in load drains microtasks synchronously. */
 let drainGate = null;
 async function crossRequestDrainWaiter() {
@@ -498,6 +677,8 @@ const scenarios = {
 	ticks,
 	earlyImmediates,
 	bodyWindow,
+	heldBodies,
+	heldBodySemantics,
 	crossRequestDrainWaiter,
 	crossRequestDrainSetter,
 	crossRequestImmediateWaiter,

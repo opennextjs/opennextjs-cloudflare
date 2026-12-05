@@ -180,6 +180,73 @@ describe("event loop on workerd", { timeout: 30_000 }, () => {
 		}
 	});
 
+	it("reads the bodies that Next.js holds in memory within a stage", async () => {
+		const { run } = await startWorker();
+
+		for (let i = 0; i < 5; i++) {
+			expect(await run("heldBodies")).toMatchObject({
+				log: [
+					"task 1",
+					"json cached",
+					"text 18",
+					"string body read",
+					"task 2",
+					"stages done",
+					"external result",
+				],
+				warnings: [],
+			});
+		}
+	});
+
+	it("reads a body held in memory as the runtime does, including disturbed streams", async () => {
+		const { run } = await startWorker();
+
+		type Semantics = {
+			fixed: unknown[];
+			native: unknown[];
+			inMicrotasks: unknown[];
+			edgeCases: {
+				consumedStreamThrew: boolean;
+				cancelledStreamThrew: boolean;
+				touchedThenReleased: string;
+				mutatedSource: string;
+				nestedTee: string[];
+				detachedBuffer: string[];
+				bufferSubclass: string;
+				viewSubclass: { text: string; stream: string };
+				nullProtoDataView: string;
+				outOfBoundsDataView: { response: string; native: string };
+				outOfBoundsTypedArray: { response: string; native: string };
+				resizedInBoundsDataView: string;
+			};
+		};
+		const { fixed, native, inMicrotasks, edgeCases } = (await run(
+			"heldBodySemantics"
+		)) as unknown as Semantics;
+		expect(fixed).toEqual(native);
+		// The blob of a string body has the type `text/plain;charset=UTF-8`, which the runtime builds.
+		expect(inMicrotasks.filter((settled) => settled !== true)).toEqual([
+			"string: blob",
+			"string with a byte order mark: blob",
+			"not JSON: blob",
+		]);
+		expect(edgeCases).toEqual({
+			consumedStreamThrew: true,
+			cancelledStreamThrew: true,
+			touchedThenReleased: "untouched",
+			mutatedSource: "ABC",
+			nestedTee: ["nested-tee", "nested-tee", "nested-tee"],
+			detachedBuffer: ["", ""],
+			bufferSubclass: "bc",
+			viewSubclass: { text: "bc", stream: "bc" },
+			nullProtoDataView: "bc",
+			outOfBoundsDataView: { response: "", native: "" },
+			outOfBoundsTypedArray: { response: "", native: "" },
+			resizedInBoundsDataView: "bc",
+		});
+	});
+
 	it("keeps a live frame intact when another request continues during a built-in load", async () => {
 		const { run } = await startWorker();
 
