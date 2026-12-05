@@ -8,12 +8,23 @@ import { type BuildOptions, getPackagePath } from "@opennextjs/aws/build/helper.
 import { ContentUpdater } from "@opennextjs/aws/plugins/content-updater.js";
 import { build, type Plugin } from "esbuild";
 import { globSync } from "glob";
+import type { Unstable_Config } from "wrangler";
 
 import { getOpenNextConfig } from "../../api/config.js";
 import type { ProjectOptions } from "../project-options.js";
 import { normalizePath } from "../utils/normalize-path.js";
 import { patchVercelOgLibrary } from "./patches/ast/patch-vercel-og-library.js";
 import { patchWebpackRuntime } from "./patches/ast/webpack-runtime.js";
+import {
+	checkTimerGroups,
+	hasMicrotaskCheckpoint,
+	hasWeakRef,
+	messagePortSchedulerError,
+	microtaskCheckpointError,
+	needsEventLoop,
+	usesMessagePortScheduler,
+	weakRefError,
+} from "./patches/plugins/cache-components.js";
 import { inlineDynamicRequires } from "./patches/plugins/dynamic-requires.js";
 import { inlineFindDir } from "./patches/plugins/find-dir.js";
 import { patchInstrumentation } from "./patches/plugins/instrumentation.js";
@@ -104,7 +115,11 @@ export function getShimAliases(shimsDir: string, useOg: boolean): Record<string,
  * @returns Resolves when the server bundle and Worker entry point have been written.
  * @throws When preparing or bundling the server fails.
  */
-export async function bundleServer(buildOpts: BuildOptions, projectOpts: ProjectOptions): Promise<void> {
+export async function bundleServer(
+	buildOpts: BuildOptions,
+	projectOpts: ProjectOptions,
+	wranglerConfig: Unstable_Config
+): Promise<void> {
 	copyPackageCliFiles(packageDistDir, buildOpts);
 
 	const { appPath, outputDir, monorepoRoot, debug } = buildOpts;
@@ -113,6 +128,17 @@ export async function bundleServer(buildOpts: BuildOptions, projectOpts: Project
 	const nextConfig = JSON.parse(fs.readFileSync(serverFiles, "utf-8")).config;
 
 	const useTurbopack = buildHelper.getBundlerRuntime(buildOpts) === "turbopack";
+
+	const useEventLoop = needsEventLoop(buildOpts, nextConfig);
+	if (useEventLoop && !hasMicrotaskCheckpoint(wranglerConfig)) {
+		throw new Error(microtaskCheckpointError);
+	}
+	if (useEventLoop && !hasWeakRef(wranglerConfig)) {
+		throw new Error(weakRefError);
+	}
+	if (useEventLoop && usesMessagePortScheduler(nextConfig)) {
+		throw new Error(messagePortSchedulerError);
+	}
 
 	console.log(`\x1b[35m⚙️ Bundling the OpenNext server...\n\x1b[0m`);
 
@@ -206,12 +232,20 @@ export async function bundleServer(buildOpts: BuildOptions, projectOpts: Project
 		banner: {
 			// We need to import them here, assigning them to `globalThis` does not work because node:timers use `globalThis` and thus create an infinite loop
 			// See https://github.com/cloudflare/workerd/blob/d6a764c/src/node/internal/internal_timers.ts#L56-L70
-			js: `import {setInterval, clearInterval, setTimeout, clearTimeout} from "node:timers"`,
+			// With Cache Components, `setTimeout` and `clearTimeout` come from the event loop installed by `init.ts`.
+			js: [
+				`import {setInterval, clearInterval, setTimeout as __nodeSetTimeout, clearTimeout as __nodeClearTimeout} from "node:timers";`,
+				`const {setTimeout = __nodeSetTimeout, clearTimeout = __nodeClearTimeout} = globalThis[Symbol.for("__opennext-event-loop__")] ?? {};`,
+			].join("\n"),
 		},
 		platform: "node",
 	});
 
 	fs.writeFileSync(openNextServerBundle + ".meta.json", JSON.stringify(result.metafile, null, 2));
+
+	if (useEventLoop) {
+		checkTimerGroups(await readFile(openNextServerBundle, "utf-8"), buildOpts.nextVersion);
+	}
 
 	await updateWorkerBundledCode(openNextServerBundle);
 
