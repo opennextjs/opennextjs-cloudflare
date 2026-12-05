@@ -7,7 +7,7 @@ import { compileOpenNextConfig } from "@opennextjs/aws/build/compileConfig.js";
 import { normalizeOptions } from "@opennextjs/aws/build/helper.js";
 import { printHeader, showWarningOnWindows } from "@opennextjs/aws/build/utils.js";
 import logger from "@opennextjs/aws/logger.js";
-import type yargs from "yargs";
+import type { ArgumentsCamelCase, Argv } from "yargs";
 
 import type { OpenNextConfig } from "../../../api/config.js";
 import { ensureCloudflareConfig } from "../../build/utils/ensure-cf-config.js";
@@ -157,7 +157,7 @@ export async function readWranglerConfig(args: WithWranglerArgs) {
 /**
  * Adds flags for the wrangler config path and environment to the yargs configuration.
  */
-export function withWranglerOptions<T extends yargs.Argv>(args: T) {
+export function withWranglerOptions<T extends Argv>(args: T) {
 	return args
 		.option("config", {
 			type: "string",
@@ -220,7 +220,7 @@ function getWranglerArgs(
  * @param args
  * @returns The inputted args, and an array of arguments that can be given to wrangler commands, including the `--config` and `--env` args.
  */
-export function withWranglerPassthroughArgs<T extends yargs.ArgumentsCamelCase<WranglerInputArgs>>(
+export function withWranglerPassthroughArgs<T extends ArgumentsCamelCase<WranglerInputArgs>>(
 	args: T
 ): WithWranglerArgs<T> {
 	return {
