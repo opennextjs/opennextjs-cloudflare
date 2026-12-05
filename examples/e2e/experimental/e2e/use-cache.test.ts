@@ -71,15 +71,25 @@ test.describe("Composable Cache", () => {
 			expect(initialResponse?.status()).toEqual(200);
 			const taggedComponent = page.getByTestId("fully-cached-with-tag");
 			await expect(taggedComponent).toBeVisible();
-			const initialText = await taggedComponent.textContent();
+			let initialText = await taggedComponent.textContent();
 
-			// Next.js 16.2 PPR responses expose neither cache header used by the newer upstream test.
-			// Repeated stable reads establish that the tagged component has reached its cached state.
-			for (let attempt = 0; attempt < 3; attempt++) {
+			// Next.js 16.2+ PPR responses expose neither cache header used by the newer upstream test.
+			// Request 1 may serve the build-time fallback shell and upgrade it in the background, so
+			// wait for consecutive identical reads before asserting that the cached shell has stabilized.
+			let stableReads = 0;
+			for (let attempt = 0; attempt < 6 && stableReads < 3; attempt++) {
 				await page.waitForTimeout(1000);
 				await page.goto(path);
-				await expect(taggedComponent).toHaveText(initialText ?? "");
+				await expect(taggedComponent).toBeVisible();
+				const currentText = await taggedComponent.textContent();
+				if (currentText === initialText) {
+					stableReads++;
+				} else {
+					initialText = currentText;
+					stableReads = 0;
+				}
 			}
+			expect(stableReads).toBe(3);
 
 			const response = await request.get("/api/revalidate");
 			expect(response.status()).toEqual(200);
