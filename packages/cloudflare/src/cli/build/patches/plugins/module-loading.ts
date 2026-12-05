@@ -1,10 +1,3 @@
-/**
- * Scope Next.js module-loading signals to the current request.
- *
- * Next.js shares one timer-backed CacheSignal across all requests. Workers cannot
- * cancel or notify those timers from a different request's I/O context, so store
- * the signal on the OpenNext request store and use a fallback outside a request.
- */
 import { applyRule, parseCode } from "@opennextjs/aws/build/patch/astCodePatcher.js";
 import type { CodePatcher } from "@opennextjs/aws/build/patch/codePatcher.js";
 import type { NextConfig } from "@opennextjs/aws/types/next-types.js";
@@ -12,15 +5,7 @@ import { getCrossPlatformPathRegex } from "@opennextjs/aws/utils/regex.js";
 
 import { isCacheComponentsEnabled } from "./cache-components.js";
 
-/**
- * ast-grep rule replacing the body of `getModuleLoadingSignal()` to scope the signal to the request.
- *
- * Inside a request, the signal is created lazily and stored as `moduleLoadingSignal` on the OpenNext request
- * store (`globalThis.__openNextAls`). Outside a request, the original module-level variable is used.
- *
- * The constructor arguments are forwarded as-is: Next.js 15 calls `new CacheSignal()` while Next.js 16 calls
- * `new CacheSignal(null)`.
- */
+// Scope the timer-backed CacheSignal to the current request; forward constructor args (0 in Next 15, `null` in Next 16).
 export const moduleLoadingSignalRule = `
 rule:
   kind: statement_block
@@ -60,7 +45,6 @@ export function patchModuleLoadingSignal(nextConfig: NextConfig): CodePatcher {
 					const root = parseCode(code);
 					const { edits } = applyRule(moduleLoadingSignalRule, root);
 					if (edits.length !== 1) {
-						// Next.js tracks module loading only with Cache Components, so a miss is harmless without it.
 						if (!cacheComponents) {
 							return code;
 						}

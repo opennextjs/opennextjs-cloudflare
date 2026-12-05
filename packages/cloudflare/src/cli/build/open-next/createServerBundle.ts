@@ -27,7 +27,9 @@ import type { Plugin } from "esbuild";
 
 import { normalizePath } from "../../utils/normalize-path.js";
 import { patchModuleLoadingSignal } from "../patches/plugins/module-loading.js";
+import { patchPostponedCacheHeader } from "../patches/plugins/postponed-cache-header.js";
 import { patchResRevalidate } from "../patches/plugins/res-revalidate.js";
+import { patchResumeDataCache } from "../patches/plugins/resume-data-cache.js";
 import { patchTurbopackRuntime } from "../patches/plugins/turbopack.js";
 import { patchUseCacheIO } from "../patches/plugins/use-cache.js";
 
@@ -191,20 +193,25 @@ async function generateBundle(
 	});
 
 	const additionalCodePatches = codeCustomization?.additionalCodePatches ?? [];
+	const nextConfig = loadConfig(path.join(appBuildOutputPath, ".next"));
 
 	await applyCodePatches(options, tracedFiles, manifests, [
 		awsPatches.patchFetchCacheSetMissingWaitUntil,
 		awsPatches.patchFetchCacheForISR,
 		awsPatches.patchUnstableCacheForISR,
+		awsPatches.patchIncrementalCacheForISR,
 		awsPatches.patchUseCacheForISR,
 		awsPatches.patchNextServer,
 		awsPatches.getEnvVarsPatch(options),
 		awsPatches.patchBackgroundRevalidation,
 		awsPatches.patchNodeEnvironment,
+		awsPatches.patchForwardedActionPath,
 		// Cloudflare specific patches
-		patchModuleLoadingSignal(loadConfig(path.join(appBuildOutputPath, ".next"))),
+		patchModuleLoadingSignal(nextConfig),
 		patchResRevalidate,
 		patchUseCacheIO,
+		patchResumeDataCache,
+		patchPostponedCacheHeader(options, nextConfig),
 		patchTurbopackRuntime,
 		...additionalCodePatches,
 	]);

@@ -30,12 +30,17 @@ describe("maybeGetSkewProtectionResponse", () => {
 		return maybeGetSkewProtectionResponse(new Request(`https://example.com/page?dpl=${deploymentId}`));
 	}
 
-	test("routes a known deployment to the preview URL of its version", async () => {
-		await getResponse("dpl-old");
+	test.each(["preview", "preview.workers.dev"])(
+		"routes a known deployment to the preview URL of its version when CF_PREVIEW_DOMAIN is %s",
+		async (previewDomain) => {
+			vi.stubEnv("CF_PREVIEW_DOMAIN", previewDomain);
 
-		expect(fetchMock).toHaveBeenCalledOnce();
-		expect(new URL(fetchMock.mock.calls[0]![0].url).hostname).toBe("abcd1234-worker.preview.workers.dev");
-	});
+			await getResponse("dpl-old");
+
+			expect(fetchMock).toHaveBeenCalledOnce();
+			expect(new URL(fetchMock.mock.calls[0]![0].url).hostname).toBe("abcd1234-worker.preview.workers.dev");
+		}
+	);
 
 	test.each(["dpl-current", "dpl-unknown", "constructor", "__proto__", "toString", "hasOwnProperty"])(
 		"serves the current version for %s",

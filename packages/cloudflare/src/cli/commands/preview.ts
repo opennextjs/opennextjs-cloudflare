@@ -6,7 +6,7 @@ import { type BuildOptions, compareSemver, getPackagePath } from "@opennextjs/aw
 import logger from "@opennextjs/aws/logger.js";
 import type { Argv } from "yargs";
 
-import { needsCacheComponentsScheduler } from "../build/patches/plugins/cache-components.js";
+import { needsEventLoop } from "../build/patches/plugins/cache-components.js";
 import { populateCache, withPopulateCacheOptions } from "./populate-cache.js";
 import { getEnvFromPlatformProxy } from "./utils/helpers.js";
 import { runWrangler } from "./utils/run-wrangler.js";
@@ -21,7 +21,6 @@ import {
 
 const minimumCacheComponentsWrangler = "4.171.0";
 
-/** Checks the Wrangler version only for local previews that use the scheduler. */
 function ensureLocalPreviewSupported(buildOpts: BuildOptions) {
 	const nextDir = path.join(
 		buildOpts.outputDir,
@@ -30,15 +29,13 @@ function ensureLocalPreviewSupported(buildOpts: BuildOptions) {
 		getPackagePath(buildOpts),
 		".next"
 	);
-	// Read the config from the built Worker, since the source app may have changed since the build.
 	if (
 		!existsSync(path.join(nextDir, "required-server-files.json")) ||
-		!needsCacheComponentsScheduler(buildOpts, loadConfig(nextDir))
+		!needsEventLoop(buildOpts, loadConfig(nextDir))
 	) {
 		return;
 	}
 
-	// Use the same package manager and working directory as `wrangler dev`.
 	const { success, stdout, stderr } = runWrangler(buildOpts, ["--version"], {
 		logging: "none",
 		// Wrangler's logger can hide the version even when the command succeeds.

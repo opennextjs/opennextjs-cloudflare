@@ -8,10 +8,18 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import process from "node:process";
 import stream from "node:stream";
 
+import { error } from "@opennextjs/aws/adapters/logger.js";
+
+import { type EventLoop, hasMicrotaskCheckpoint, installEventLoop } from "./event-loop.js";
+import { installInMemoryBodies } from "./in-memory-bodies.js";
 // @ts-expect-error: resolved by wrangler build
 import * as nextEnvVars from "./next-env.mjs";
 
 const cloudflareContextALS = new AsyncLocalStorage();
+const requestAborts = new WeakMap<object, (error: Error) => void>();
+
+const stageAbortedMessage =
+	"Cache Components: workerd did not report the end of the microtask queue. Pending render stages were cancelled to prevent request-time data from reaching cached output. Code that redefines `globalThis.onunhandledrejection` and stops the `unhandledrejection` event can cause this.";
 
 // Note: this symbol needs to be kept in sync with `src/api/get-cloudflare-context.ts`
 Object.defineProperty(globalThis, Symbol.for("__cloudflare-context__"), {
@@ -20,26 +28,39 @@ Object.defineProperty(globalThis, Symbol.for("__cloudflare-context__"), {
 	},
 });
 
-// The Cache Components scheduler rejects a promise with this symbol to find the end of a render
-// stage: workerd dispatches `unhandledrejection` once the microtask queue is empty. The listener is
-// added when the worker starts, ahead of the listeners of the app, which never see the rejection.
-// Note: this symbol needs to be kept in sync with `cache-components-scheduler.ts`
-if (
-	__CACHE_COMPONENTS_SCHEDULER__ &&
-	Cloudflare.compatibilityFlags.unhandled_rejection_after_microtask_checkpoint
-) {
-	const checkpoint = Symbol.for("__opennext-microtask-checkpoint__");
-	const hub: { onCheckpoint?: (signal: Promise<unknown>) => void } = {};
-	Object.defineProperty(globalThis, checkpoint, { value: hub });
+const eventLoopState = __CACHE_COMPONENTS_EVENT_LOOP__ ? setUpEventLoop() : undefined;
 
-	addEventListener("unhandledrejection", (event) => {
-		if (event.reason !== checkpoint) {
-			return;
-		}
-		event.preventDefault();
-		event.stopImmediatePropagation();
-		hub.onCheckpoint?.(event.promise);
+function setUpEventLoop(): { loop: EventLoop } | { error: Error } {
+	if (!hasMicrotaskCheckpoint()) {
+		return {
+			error: new Error(
+				"Cache Components needs the `unhandled_rejection_after_microtask_checkpoint` compatibility flag, which is on by default from the compatibility date 2026-03-03. Set `compatibility_date` to 2026-03-03 or later (and remove `no_unhandled_rejection_after_microtask_checkpoint` if set), or add `unhandled_rejection_after_microtask_checkpoint` to `compatibility_flags`, in your wrangler config."
+			),
+		};
+	}
+	if (typeof WeakRef !== "function") {
+		return {
+			error: new Error(
+				"Cache Components needs `WeakRef`, which is on by default from the compatibility date 2025-05-05. Set `compatibility_date` to 2026-03-03 or later in your wrangler config, and remove `disable_weak_ref` from `compatibility_flags` if set."
+			),
+		};
+	}
+	let reported = false;
+	const loop = installEventLoop({
+		currentRequest: () => cloudflareContextALS.getStore() as object | undefined,
+		onBlocked: (request, stageCancelled) => {
+			if (!reported) {
+				reported = true;
+				error(stageAbortedMessage);
+			}
+			if (stageCancelled && request !== undefined) {
+				requestAborts.get(request)?.(new Error(stageAbortedMessage));
+			}
+		},
 	});
+	// Must run after `installEventLoop`, which captures native `Response` for turns.
+	installInMemoryBodies();
+	return { loop };
 }
 
 /**
@@ -51,9 +72,28 @@ export async function runWithCloudflareRequestContext(
 	ctx: ExecutionContext,
 	handler: () => Promise<Response>
 ): Promise<Response> {
+	if (eventLoopState && "error" in eventLoopState) {
+		throw eventLoopState.error;
+	}
 	init(request, env);
 
-	return cloudflareContextALS.run({ env, ctx, cf: request.cf }, handler);
+	const store = { env, ctx, cf: request.cf };
+	if (!eventLoopState) {
+		return cloudflareContextALS.run(store, handler);
+	}
+	eventLoopState.loop.onTaskBoundary();
+
+	let abortRequest: ((error: Error) => void) | undefined;
+	const aborted = new Promise<never>((_, reject) => {
+		abortRequest = reject;
+	});
+	requestAborts.set(store, abortRequest!);
+	try {
+		const result = cloudflareContextALS.run(store, handler);
+		return await Promise.race([result, aborted]);
+	} finally {
+		requestAborts.delete(store);
+	}
 }
 
 let initialized = false;
@@ -161,7 +201,7 @@ declare global {
 	// Build timestamp
 	var __BUILD_TIMESTAMP_MS__: number;
 	// Whether the server bundle has the Cache Components scheduler
-	var __CACHE_COMPONENTS_SCHEDULER__: boolean;
+	var __CACHE_COMPONENTS_EVENT_LOOP__: boolean;
 	// Next basePath
 	var __NEXT_BASE_PATH__: string;
 	// Value of `run_worker_first` for the asset binding

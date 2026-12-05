@@ -11,6 +11,7 @@ import { unstable_startWorker } from "wrangler";
 
 import { defineCloudflareConfig } from "../../api/config.js";
 import r2IncrementalCache from "../../api/overrides/incremental-cache/r2-incremental-cache.js";
+import { computeCacheKey } from "../../api/overrides/internal.js";
 import { ensureR2Bucket } from "../utils/ensure-r2-bucket.js";
 import {
 	getCacheAssets,
@@ -65,22 +66,33 @@ describe("getCacheAssets", () => {
           "buildId": "buildID",
           "fullPath": "/base/path/cache/__fetch/buildID/2",
           "isFetch": true,
-          "key": "/2",
+          "key": "2",
         },
         {
           "buildId": "buildID",
           "fullPath": "/base/path/cache/__fetch/buildID/1",
           "isFetch": true,
-          "key": "/1",
+          "key": "1",
         },
         {
           "buildId": "buildID",
           "fullPath": "/base/path/cache/__fetch/buildID/0",
           "isFetch": true,
-          "key": "/0",
+          "key": "0",
         },
       ]
     `);
+	});
+
+	test("gives a fetch entry the bare key that Next.js asks the cache for", () => {
+		const assets = getCacheAssets({ outputDir: "/base/path" } as BuildOptions);
+		const fetchAsset = assets.find((asset) => asset.fullPath.endsWith("/__fetch/buildID/1"));
+
+		expect(fetchAsset?.key).toBe("1");
+		const keyOf = (key: string) =>
+			computeCacheKey(key, { prefix: undefined, buildId: "buildID", cacheType: "fetch" });
+		expect(keyOf(fetchAsset!.key)).toBe(keyOf("1"));
+		expect(keyOf(fetchAsset!.key)).not.toBe(keyOf("/1"));
 	});
 });
 

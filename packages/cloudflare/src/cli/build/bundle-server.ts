@@ -5,7 +5,6 @@ import { fileURLToPath } from "node:url";
 
 import * as buildHelper from "@opennextjs/aws/build/helper.js";
 import { type BuildOptions, getPackagePath } from "@opennextjs/aws/build/helper.js";
-import logger from "@opennextjs/aws/logger.js";
 import { ContentUpdater } from "@opennextjs/aws/plugins/content-updater.js";
 import { build, type Plugin } from "esbuild";
 import { globSync } from "glob";
@@ -17,11 +16,14 @@ import { normalizePath } from "../utils/normalize-path.js";
 import { patchVercelOgLibrary } from "./patches/ast/patch-vercel-og-library.js";
 import { patchWebpackRuntime } from "./patches/ast/webpack-runtime.js";
 import {
-	cacheComponentsSchedulerModule,
+	checkTimerGroups,
 	hasMicrotaskCheckpoint,
-	microtaskCheckpointWarning,
-	needsCacheComponentsScheduler,
-	patchCacheComponents,
+	hasWeakRef,
+	messagePortSchedulerError,
+	microtaskCheckpointError,
+	needsEventLoop,
+	usesMessagePortScheduler,
+	weakRefError,
 } from "./patches/plugins/cache-components.js";
 import { inlineDynamicRequires } from "./patches/plugins/dynamic-requires.js";
 import { inlineFindDir } from "./patches/plugins/find-dir.js";
@@ -29,7 +31,11 @@ import { patchInstrumentation } from "./patches/plugins/instrumentation.js";
 import { inlineLoadManifest } from "./patches/plugins/load-manifest.js";
 import { stubNativeAddons } from "./patches/plugins/native-addons.js";
 import { patchNextServer } from "./patches/plugins/next-server.js";
-import { patchResolveCache, patchSetWorkingDirectory } from "./patches/plugins/open-next.js";
+import {
+	patchCacheSetWaitUntil,
+	patchResolveCache,
+	patchSetWorkingDirectory,
+} from "./patches/plugins/open-next.js";
 import { handleOptionalDependencies } from "./patches/plugins/optional-deps.js";
 import { patchPagesRouterContext } from "./patches/plugins/pages-router-context.js";
 import { patchDepdDeprecations } from "./patches/plugins/patch-depd-deprecations.js";
@@ -123,8 +129,15 @@ export async function bundleServer(
 
 	const useTurbopack = buildHelper.getBundlerRuntime(buildOpts) === "turbopack";
 
-	if (needsCacheComponentsScheduler(buildOpts, nextConfig) && !hasMicrotaskCheckpoint(wranglerConfig)) {
-		logger.warn(microtaskCheckpointWarning);
+	const useEventLoop = needsEventLoop(buildOpts, nextConfig);
+	if (useEventLoop && !hasMicrotaskCheckpoint(wranglerConfig)) {
+		throw new Error(microtaskCheckpointError);
+	}
+	if (useEventLoop && !hasWeakRef(wranglerConfig)) {
+		throw new Error(weakRefError);
+	}
+	if (useEventLoop && usesMessagePortScheduler(nextConfig)) {
+		throw new Error(messagePortSchedulerError);
 	}
 
 	console.log(`\x1b[35m⚙️ Bundling the OpenNext server...\n\x1b[0m`);
@@ -150,16 +163,7 @@ export async function bundleServer(
 	const useWorkerdCondition = getOpenNextConfig(buildOpts).cloudflare?.useWorkerdCondition !== false;
 
 	const result = await build({
-		// The scheduler wraps `setImmediate`, so it must load before the Next.js server captures it.
-		...(needsCacheComponentsScheduler(buildOpts, nextConfig)
-			? {
-					stdin: {
-						contents: `import "${cacheComponentsSchedulerModule}"; export { handler } from ${JSON.stringify(openNextServer)};`,
-						resolveDir: appPath,
-						sourcefile: "cache-components-server-entry.mjs",
-					},
-				}
-			: { entryPoints: [openNextServer] }),
+		entryPoints: [openNextServer],
 		bundle: true,
 		outfile: openNextServerBundle,
 		format: "esm",
@@ -189,7 +193,6 @@ export async function bundleServer(
 			handleOptionalDependencies(optionalDependencies),
 			stubNativeAddons(),
 			patchInstrumentation(updater, buildOpts),
-			patchCacheComponents(updater, buildOpts, nextConfig),
 			patchPagesRouterContext(buildOpts),
 			inlineFindDir(updater, buildOpts),
 			inlineLoadManifest(updater, buildOpts),
@@ -197,6 +200,7 @@ export async function bundleServer(
 			patchRouteModules(updater, buildOpts),
 			patchDepdDeprecations(updater),
 			patchResolveCache(updater, buildOpts),
+			patchCacheSetWaitUntil(updater, buildOpts),
 			patchSetWorkingDirectory(updater, buildOpts),
 			// Next.js traces the packages with the Node.js conditions, the files only used by their
 			// `workerd` build are resolved from the installed `node_modules`.
@@ -228,12 +232,20 @@ export async function bundleServer(
 		banner: {
 			// We need to import them here, assigning them to `globalThis` does not work because node:timers use `globalThis` and thus create an infinite loop
 			// See https://github.com/cloudflare/workerd/blob/d6a764c/src/node/internal/internal_timers.ts#L56-L70
-			js: `import {setInterval, clearInterval, setTimeout, clearTimeout} from "node:timers"`,
+			// With Cache Components, `setTimeout` and `clearTimeout` come from the event loop installed by `init.ts`.
+			js: [
+				`import {setInterval, clearInterval, setTimeout as __nodeSetTimeout, clearTimeout as __nodeClearTimeout} from "node:timers";`,
+				`const {setTimeout = __nodeSetTimeout, clearTimeout = __nodeClearTimeout} = globalThis[Symbol.for("__opennext-event-loop__")] ?? {};`,
+			].join("\n"),
 		},
 		platform: "node",
 	});
 
 	fs.writeFileSync(openNextServerBundle + ".meta.json", JSON.stringify(result.metafile, null, 2));
+
+	if (useEventLoop) {
+		checkTimerGroups(await readFile(openNextServerBundle, "utf-8"), buildOpts.nextVersion);
+	}
 
 	await updateWorkerBundledCode(openNextServerBundle);
 

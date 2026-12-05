@@ -2,7 +2,7 @@
 
 ## Set up your environment
 
-- Install [Node.js 22.12.0 or later](https://nodejs.org/en/download). We recommend a version manager such as [nvm](https://github.com/nvm-sh/nvm) or [volta](https://volta.sh/).
+- Install [Node.js v20](https://nodejs.dev/) - we recommend using a Node version manager like [nvm](https://github.com/nvm-sh/nvm) or [volta](https://volta.sh/).
 - Install a code editor - we recommend using [VS Code](https://code.visualstudio.com/).
 - Install the [git](https://git-scm.com/) version control tool.
 - Install the [pnpm](https://pnpm.io/installation) package manager tool.
