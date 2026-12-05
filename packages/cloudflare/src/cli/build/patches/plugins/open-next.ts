@@ -74,3 +74,58 @@ fix: |-
     function setNextjsServerWorkingDirectory() {
     }
 `;
+
+// `@opennextjs/aws` >= 4.1.6 defers non-FETCH Cache.set writes onto `pendingPromiseRunner`, which
+// drains once at handler return and drops post-response writes (fallback upgrades, background revalidation).
+export function patchCacheSetWaitUntil(updater: ContentUpdater, buildOpts: BuildOptions): Plugin {
+	const { outputDir } = buildOpts;
+	const packagePath = getPackagePath(buildOpts);
+	const outputPath = path.join(outputDir, "server-functions/default");
+
+	const cachePath = path.relative(
+		buildOpts.appBuildOutputPath,
+		path.join(outputPath, packagePath, `cache.cjs`)
+	);
+
+	return updater.updateContent("patch-cache-set-waituntil", [
+		{
+			filter: getCrossPlatformPathRegex(cachePath),
+			contentFilter: /pendingPromiseRunner\.add/,
+			callback: async ({ contents }) =>
+				patchCode(patchCode(contents, cacheSetWaitUntilRule), cacheSetWaitUntilMinifiedRule),
+		},
+	]);
+}
+
+export const cacheSetWaitUntilRule = `
+rule:
+  any:
+    - pattern: |
+        if ($STORE !== undefined) {
+          $STORE.pendingPromiseRunner.add($WRITE);
+        }
+    - pattern: |
+        if ($STORE !== void 0) {
+          $STORE.pendingPromiseRunner.add($WRITE);
+        }
+  not:
+    inside:
+      kind: else_clause
+fix: |-
+  if ($STORE?.waitUntil) {
+    $STORE.waitUntil($WRITE);
+  } else if ($STORE !== undefined) {
+    $STORE.pendingPromiseRunner.add($WRITE);
+  }
+`;
+
+export const cacheSetWaitUntilMinifiedRule = `
+rule:
+  any:
+    - pattern: $STORE !== void 0 && $STORE.pendingPromiseRunner.add($WRITE)
+    - pattern: $STORE !== undefined && $STORE.pendingPromiseRunner.add($WRITE)
+  not:
+    inside:
+      kind: ternary_expression
+fix: "($STORE?.waitUntil ? $STORE.waitUntil($WRITE) : $STORE !== undefined && $STORE.pendingPromiseRunner.add($WRITE))"
+`;

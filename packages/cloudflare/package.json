@@ -88,12 +88,13 @@
 		"rimraf": "catalog:",
 		"typescript": "catalog:",
 		"typescript-eslint": "catalog:",
-		"vitest": "catalog:"
+		"vitest": "catalog:",
+		"wrangler": "catalog:"
 	},
 	"peerDependencies": {
 		"next": ">=15.5.29 <16 || >=16.4.5",
 		"rclone.js": "^0.6.6",
-		"wrangler": "catalog:"
+		"wrangler": "catalog:peer"
 	},
 	"peerDependenciesMeta": {
 		"rclone.js": {

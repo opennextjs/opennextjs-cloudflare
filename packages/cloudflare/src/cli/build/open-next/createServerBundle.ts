@@ -4,7 +4,7 @@
 import fs from "node:fs";
 import path from "node:path";
 
-import { loadMiddlewareManifest } from "@opennextjs/aws/adapters/config/util.js";
+import { loadConfig, loadMiddlewareManifest } from "@opennextjs/aws/adapters/config/util.js";
 import { bundleNextServer } from "@opennextjs/aws/build/bundleNextServer.js";
 import { compileCache } from "@opennextjs/aws/build/compileCache.js";
 import { copyTracedFiles } from "@opennextjs/aws/build/copyTracedFiles.js";
@@ -27,7 +27,9 @@ import type { Plugin } from "esbuild";
 
 import { normalizePath } from "../../utils/normalize-path.js";
 import { patchModuleLoadingSignal } from "../patches/plugins/module-loading.js";
+import { patchPostponedCacheHeader } from "../patches/plugins/postponed-cache-header.js";
 import { patchResRevalidate } from "../patches/plugins/res-revalidate.js";
+import { patchResumeDataCache } from "../patches/plugins/resume-data-cache.js";
 import { patchTurbopackRuntime } from "../patches/plugins/turbopack.js";
 import { patchUseCacheIO } from "../patches/plugins/use-cache.js";
 
@@ -191,6 +193,7 @@ async function generateBundle(
 	});
 
 	const additionalCodePatches = codeCustomization?.additionalCodePatches ?? [];
+	const nextConfig = loadConfig(path.join(appBuildOutputPath, ".next"));
 
 	await applyCodePatches(options, tracedFiles, manifests, [
 		awsPatches.patchFetchCacheSetMissingWaitUntil,
@@ -204,9 +207,11 @@ async function generateBundle(
 		awsPatches.patchNodeEnvironment,
 		awsPatches.patchForwardedActionPath,
 		// Cloudflare specific patches
-		patchModuleLoadingSignal,
+		patchModuleLoadingSignal(nextConfig),
 		patchResRevalidate,
 		patchUseCacheIO,
+		patchResumeDataCache,
+		patchPostponedCacheHeader(options, nextConfig),
 		patchTurbopackRuntime,
 		...additionalCodePatches,
 	]);

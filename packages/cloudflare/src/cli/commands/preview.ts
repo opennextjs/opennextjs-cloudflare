@@ -1,6 +1,12 @@
-import logger from "@opennextjs/aws/logger.js";
-import type yargs from "yargs";
+import { existsSync } from "node:fs";
+import path from "node:path";
 
+import { loadConfig } from "@opennextjs/aws/adapters/config/util.js";
+import { type BuildOptions, compareSemver, getPackagePath } from "@opennextjs/aws/build/helper.js";
+import logger from "@opennextjs/aws/logger.js";
+import type { Argv } from "yargs";
+
+import { needsEventLoop } from "../build/patches/plugins/cache-components.js";
 import { populateCache, withPopulateCacheOptions } from "./populate-cache.js";
 import { getEnvFromPlatformProxy } from "./utils/helpers.js";
 import { runWrangler } from "./utils/run-wrangler.js";
@@ -12,6 +18,41 @@ import {
 	retrieveCompiledConfig,
 	withWranglerPassthroughArgs,
 } from "./utils/utils.js";
+
+const minimumCacheComponentsWrangler = "4.171.0";
+
+function ensureLocalPreviewSupported(buildOpts: BuildOptions) {
+	const nextDir = path.join(
+		buildOpts.outputDir,
+		"server-functions",
+		"default",
+		getPackagePath(buildOpts),
+		".next"
+	);
+	if (
+		!existsSync(path.join(nextDir, "required-server-files.json")) ||
+		!needsEventLoop(buildOpts, loadConfig(nextDir))
+	) {
+		return;
+	}
+
+	const { success, stdout, stderr } = runWrangler(buildOpts, ["--version"], {
+		logging: "none",
+		// Wrangler's logger can hide the version even when the command succeeds.
+		env: { WRANGLER_LOG: "log" },
+	});
+	const version = stdout.match(/^[ \t]*(\d+\.\d+\.\d+)[ \t]*\r?$/m)?.[1];
+	if (!success || !version) {
+		throw new Error(
+			`Could not determine the Wrangler version for this local Cache Components preview.${stderr ? `\n${stderr.trim()}` : ""}`
+		);
+	}
+	if (compareSemver(version, "<", minimumCacheComponentsWrangler)) {
+		throw new Error(
+			`Local Cache Components previews require Wrangler ${minimumCacheComponentsWrangler} or later. Found Wrangler ${version}.`
+		);
+	}
+}
 
 /**
  * Implementation of the `opennextjs-cloudflare preview` command.
@@ -25,6 +66,8 @@ export async function previewCommand(
 
 	const { config } = await retrieveCompiledConfig();
 	const buildOpts = getNormalizedOptions(config);
+
+	if (!args.remote) ensureLocalPreviewSupported(buildOpts);
 
 	const wranglerConfig = await readWranglerConfig(args);
 	const envVars = await getEnvFromPlatformProxy(
@@ -63,7 +106,7 @@ export async function previewCommand(
  *
  * Consumes 1 positional parameter.
  */
-export function addPreviewCommand<T extends yargs.Argv>(y: T) {
+export function addPreviewCommand<T extends Argv>(y: T) {
 	return y.command(
 		"preview [args..]",
 		"Preview a built OpenNext app with a Wrangler dev server",
