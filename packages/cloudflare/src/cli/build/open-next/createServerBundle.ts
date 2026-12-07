@@ -196,11 +196,13 @@ async function generateBundle(
 		awsPatches.patchFetchCacheSetMissingWaitUntil,
 		awsPatches.patchFetchCacheForISR,
 		awsPatches.patchUnstableCacheForISR,
+		awsPatches.patchIncrementalCacheForISR,
 		awsPatches.patchUseCacheForISR,
 		awsPatches.patchNextServer,
 		awsPatches.getEnvVarsPatch(options),
 		awsPatches.patchBackgroundRevalidation,
 		awsPatches.patchNodeEnvironment,
+		awsPatches.patchForwardedActionPath,
 		// Cloudflare specific patches
 		patchModuleLoadingSignal,
 		patchResRevalidate,
