@@ -10,11 +10,17 @@
 		"moduleResolution": "bundler",
 		"isolatedModules": true,
 		"jsx": "react-jsx",
-		"plugins": [{ "name": "next" }],
+		"plugins": [
+			{
+				"name": "next"
+			}
+		],
 		"allowJs": false,
 		"incremental": true,
 		"resolveJsonModule": true,
-		"paths": { "@/*": ["./*"] }
+		"paths": {
+			"@/*": ["./*"]
+		}
 	},
 	"include": ["next-env.d.ts", "**/*.ts", "**/*.tsx", ".next/types/**/*.ts", ".next/dev/types/**/*.ts"],
 	"exclude": ["node_modules"]

@@ -22,6 +22,9 @@ export async function FullyCachedComponentWithTag() {
 export async function ISRComponent() {
 	"use cache";
 	cacheLife({
+		// AWS uses `stale: 300` to keep the entry in the static shell. On Workers, the background
+		// revalidation of that shell times out and the page stays STALE.
+		// See https://github.com/opennextjs/opennextjs-cloudflare/pull/1318.
 		stale: 1,
 		revalidate: 5,
 	});

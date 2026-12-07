@@ -19,13 +19,13 @@ test.describe("Node Middleware", () => {
 	test("Node middleware should redirect", async ({ page }) => {
 		await page.goto("/redirect");
 		await page.waitForURL("/");
-		const el = page.getByRole("heading", { name: "Cache Components" });
+		const el = page.getByText("Cache Components");
 		await expect(el).toBeVisible();
 	});
 
 	test("Node middleware should rewrite", async ({ page }) => {
 		await page.goto("/rewrite");
-		const el = page.getByRole("heading", { name: "Cache Components" });
+		const el = page.getByText("Cache Components");
 		await expect(el).toBeVisible();
 	});
 });

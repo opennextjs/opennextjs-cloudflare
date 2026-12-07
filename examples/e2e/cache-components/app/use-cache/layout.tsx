@@ -1,11 +1,6 @@
 import { Suspense } from "react";
 
-export default function Layout({
-	children,
-}: Readonly<{
-	// For some reason using ReactNode here causes a type error
-	children: any;
-}>) {
+export default function Layout({ children }: { children: React.ReactNode }) {
 	return (
 		<div>
 			<Suspense fallback={<p>Loading...</p>}>{children}</Suspense>
