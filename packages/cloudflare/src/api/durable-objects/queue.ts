@@ -193,9 +193,9 @@ export class DOQueueHandler extends DurableObject<CloudflareEnv> {
 	/**
 	 * Retries the failed revalidations when the alarm fires.
 	 *
-	 * Retries, one after the other, every failed revalidation that is due, plus the earliest one that is
-	 * not due yet. A retry that fails again is added back to the failed state, which sets a new alarm.
-	 * An alarm is then set for the failed revalidations that were not retried.
+	 * Retries, one after the other, every failed revalidation that is due. A retry that fails again is
+	 * added back to the failed state, which sets a new alarm if needed. An alarm is then scheduled
+	 * if needed for the failed revalidations that were not retried.
 	 *
 	 * @returns A promise that resolves when all the retries are done and the next alarm is set.
 	 * @throws When a retry rejects (see `executeRevalidation`), or when setting the alarm fails.
@@ -203,20 +203,9 @@ export class DOQueueHandler extends DurableObject<CloudflareEnv> {
 	override async alarm() {
 		const currentDateTime = Date.now();
 		// The events that are due
-		const expiredEvents: FailedState[] = [];
-		// The earliest event that is not due yet
-		let nextEventToRetry: FailedState | undefined;
-		for (const event of this.routeInFailedState.values()) {
-			if (event.nextAlarmMs <= currentDateTime) {
-				expiredEvents.push(event);
-			} else if (!nextEventToRetry || event.nextAlarmMs < nextEventToRetry.nextAlarmMs) {
-				nextEventToRetry = event;
-			}
-		}
-		if (nextEventToRetry) {
-			debug(`Retrying revalidation for ${getRouteKey(nextEventToRetry.msg)}`);
-			await this.executeRevalidation(nextEventToRetry.msg);
-		}
+		const expiredEvents = Array.from(this.routeInFailedState.values()).filter(
+			({ nextAlarmMs }) => nextAlarmMs <= currentDateTime
+		);
 		for (const event of expiredEvents) {
 			debug(`Retrying revalidation for ${getRouteKey(event.msg)}`);
 			await this.executeRevalidation(event.msg);
@@ -393,24 +382,25 @@ export class DOQueueHandler extends DurableObject<CloudflareEnv> {
 	/**
 	 * Sets an alarm for the earliest failed revalidation.
 	 *
-	 * Does nothing when an alarm is already set or when no revalidation is in the failed state.
-	 * When the earliest retry time is in the past, the alarm is set `revalidationRetryInterval` from now.
+	 * Does nothing when no revalidation is in the failed state or when the existing alarm fires at or
+	 * before that time. A retry time in the past is replaced with `revalidationRetryInterval` from now.
 	 *
-	 * @returns A promise that resolves when the alarm is set.
+	 * @returns A promise that resolves when the alarm is checked and set if needed.
 	 * @throws When reading or setting the alarm fails.
 	 */
 	protected async addAlarm() {
-		const existingAlarm = await this.ctx.storage.getAlarm({ allowConcurrency: false });
-		if (existingAlarm) return;
 		if (this.routeInFailedState.size === 0) return;
 
-		let nextAlarmToSetup = Math.min(
-			...Array.from(this.routeInFailedState.values()).map(({ nextAlarmMs }) => nextAlarmMs)
+		const existingAlarm = await this.ctx.storage.getAlarm({ allowConcurrency: false });
+		const now = Date.now();
+		const nextAlarmToSetup = Math.min(
+			...Array.from(this.routeInFailedState.values(), ({ nextAlarmMs }) =>
+				// We don't want to set an alarm in the past
+				nextAlarmMs < now ? now + this.revalidationRetryInterval : nextAlarmMs
+			)
 		);
-		if (nextAlarmToSetup < Date.now()) {
-			// We don't want to set an alarm in the past
-			nextAlarmToSetup = Date.now() + this.revalidationRetryInterval;
-		}
+		if (existingAlarm !== null && existingAlarm <= nextAlarmToSetup) return;
+
 		await this.ctx.storage.setAlarm(nextAlarmToSetup);
 	}
 
