@@ -13,7 +13,7 @@ const apps = [
 	"app-pages-router",
 	"app-router",
 	"pages-router",
-	"experimental",
+	"cache-components",
 	// overrides
 	"d1-tag-next",
 	"kv-tag-next",

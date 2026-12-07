@@ -1,7 +1,7 @@
+import process from "node:process";
+
 import { defineConfig, devices } from "@playwright/test";
 import { getAppPort, getInspectorPort, type AppName } from "./apps";
-
-declare const process: typeof nodeProcess;
 
 /**
  * Configures an example's Playwright suite and development server.
