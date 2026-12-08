@@ -55,14 +55,15 @@ function getAuthCredentials(options: PackagerDetails): CloudflareAuth | undefine
  *
  * Tries the following sources in order:
  * 1. CLOUDFLARE_ACCOUNT_ID or CF_ACCOUNT_ID environment variable
- * 2. List accounts using the API and return the first one
+ * 2. List accounts using the API, returning the sole account or prompting to choose if multiple exist
  *
  * @param auth The Cloudflare API credentials
  * @returns The account ID if available, undefined otherwise
  */
 async function getAccountId(auth: CloudflareAuth): Promise<string | undefined> {
-	if (process.env.CLOUDFLARE_ACCOUNT_ID || process.env.CF_ACCOUNT_ID) {
-		return process.env.CLOUDFLARE_ACCOUNT_ID || process.env.CF_ACCOUNT_ID;
+	const envAccountId = process.env.CLOUDFLARE_ACCOUNT_ID || process.env.CF_ACCOUNT_ID;
+	if (envAccountId) {
+		return envAccountId;
 	}
 
 	try {
@@ -103,12 +104,13 @@ function wranglerLogin(options: PackagerDetails): boolean {
 }
 
 /**
- * Creates an R2 bucket if it doesn't already exist
+ * Creates an R2 bucket if it doesn't already exist.
  *
  * If no auth credentials are available, falls back to wrangler login for OAuth authentication.
  *
  * @param projectDir The project directory to detect the package manager
  * @param bucketName The name of the R2 bucket to create
+ * @param jurisdiction Optional R2 bucket jurisdiction
  * @returns An object indicating success with the bucket name, or failure
  */
 export async function ensureR2Bucket(
@@ -141,15 +143,15 @@ export async function ensureR2Bucket(
 			return { success: false, error: "Could not determine Cloudflare account ID" };
 		}
 
+		const bucketsPath = `/accounts/${encodeURIComponent(accountId)}/r2/buckets`;
+		const headers = { "cf-r2-jurisdiction": jurisdiction };
+
 		// Check if bucket already exists
 		try {
-			await cloudflareFetch(
-				`/accounts/${encodeURIComponent(accountId)}/r2/buckets/${encodeURIComponent(bucketName)}`,
-				{
-					auth: authCredentials,
-					headers: { "cf-r2-jurisdiction": jurisdiction },
-				}
-			);
+			await cloudflareFetch(`${bucketsPath}/${encodeURIComponent(bucketName)}`, {
+				auth: authCredentials,
+				headers,
+			});
 			// Bucket exists
 			return { success: true, bucketName };
 		} catch (error) {
@@ -161,11 +163,11 @@ export async function ensureR2Bucket(
 			}
 		}
 
-		await cloudflareFetch(`/accounts/${encodeURIComponent(accountId)}/r2/buckets`, {
+		await cloudflareFetch(bucketsPath, {
 			auth: authCredentials,
 			method: "POST",
 			body: { name: bucketName },
-			headers: { "cf-r2-jurisdiction": jurisdiction },
+			headers,
 		});
 
 		return { success: true, bucketName };

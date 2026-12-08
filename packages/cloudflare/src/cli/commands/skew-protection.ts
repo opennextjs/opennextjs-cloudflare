@@ -202,14 +202,25 @@ async function getExistingDeploymentMapping(
 }
 
 /**
- * Retrieve the details of the version of a script
+ * Builds the API path for a Worker script's versions endpoint.
+ *
+ * @param accountId The Cloudflare account id
+ * @param scriptName The name of the worker script
+ * @returns The URI-encoded versions path
+ */
+function workerVersionsPath(accountId: string, scriptName: string): string {
+	return `/accounts/${encodeURIComponent(accountId)}/workers/scripts/${encodeURIComponent(scriptName)}/versions`;
+}
+
+/**
+ * Retrieve the details of the version of a script.
  *
  * @param scriptName The name of the worker script
  * @param versionId The version Id to retrieve
  * @param options.auth The Cloudflare API credentials
  * @param options.accountId The Cloudflare account id
-
- * @returns the version information
+ * @returns The version information
+ * @throws {CloudflareAPIError} When the API returns an error
  */
 async function getVersionDetail(
 	scriptName: string,
@@ -221,20 +232,23 @@ async function getVersionDetail(
 ): Promise<WorkerVersion> {
 	const { auth, accountId } = options;
 	return await cloudflareFetch(
-		`/accounts/${encodeURIComponent(accountId)}/workers/scripts/${encodeURIComponent(scriptName)}/versions/${encodeURIComponent(versionId)}`,
+		`${workerVersionsPath(accountId, scriptName)}/${encodeURIComponent(versionId)}`,
 		{ auth }
 	);
 }
 
 /**
- * Retrieve the versions for the script
+ * Retrieve the versions for the script.
+ *
+ * Returns an empty array if the worker has never been deployed (404).
  *
  * @param scriptName The name of the worker script
  * @param options.auth The Cloudflare API credentials
  * @param options.accountId The Cloudflare account id
- * @param options.afterTimeMs Only list version more recent than this time - default to 7 days
- * @param options.maxNumberOfVersions The maximum number of version to return - default to 20 versions.
+ * @param options.afterTimeMs Only list versions more recent than this time - default to 7 days
+ * @param options.maxNumberOfVersions The maximum number of versions to return - default to 20 versions
  * @returns A list of id and creation date ordered by descending creation date
+ * @throws {CloudflareAPIError} When the API returns an error other than 404
  */
 export async function listWorkerVersions(
 	scriptName: string,
@@ -249,13 +263,13 @@ export async function listWorkerVersions(
 	const {
 		auth,
 		accountId,
-		afterTimeMs = new Date().getTime() - MAX_VERSION_AGE_DAYS * 24 * 3600 * 1000,
+		afterTimeMs = Date.now() - MAX_VERSION_AGE_DAYS * MS_PER_DAY,
 		maxNumberOfVersions = MAX_NUMBER_OF_VERSIONS,
 	} = options;
 
 	try {
 		for await (const version of cloudflareFetchPages(
-			`/accounts/${encodeURIComponent(accountId)}/workers/scripts/${encodeURIComponent(scriptName)}/versions`,
+			workerVersionsPath(accountId, scriptName),
 			(result: { items?: WorkerVersion[] } | null) => result?.items,
 			{ auth }
 		)) {

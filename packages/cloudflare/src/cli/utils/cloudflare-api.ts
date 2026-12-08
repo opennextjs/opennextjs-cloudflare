@@ -40,13 +40,13 @@ export class CloudflareAPIError extends Error {
 		readonly errors: CloudflareResponseError[] = [],
 		/** Delay requested by the `Retry-After` header */
 		readonly retryAfterMs?: number,
-		/** Whether the response body could not be parsed */
+		/** Whether the response body is not a valid JSON object */
 		readonly invalidBody = false
 	) {
 		const details = errors.length
 			? errors.map(({ code, message }) => `${message} [code: ${code}]`).join(", ")
 			: invalidBody
-				? "the response body is not valid JSON"
+				? "the response body is not a valid JSON object"
 				: "no error details";
 		super(`Cloudflare API request failed with status ${status}: ${details}`);
 		this.name = "CloudflareAPIError";
@@ -61,11 +61,12 @@ export class CloudflareAPIError extends Error {
 /**
  * Sends a request to the Cloudflare API and returns its `result`.
  *
- * Network errors, timeouts, 408, 429 and 5xx responses, and bodies that fail to parse are retried.
+ * Network errors, timeouts, 408, 429 and 5xx responses, and invalid response bodies are retried.
  *
  * @param path API path, e.g. `/accounts`
  * @param options Request options
  * @returns The `result` of the response
+ * @throws {TypeError} When `CLOUDFLARE_BASE_URL` is invalid, `body` cannot be serialized, or a network error persists
  * @throws {CloudflareAPIError} When the API returns an error
  */
 export async function cloudflareFetch<T>(path: string, options: CloudflareRequestOptions): Promise<T> {
@@ -76,9 +77,14 @@ export async function cloudflareFetch<T>(path: string, options: CloudflareReques
 /**
  * Iterates over the items of a paginated Cloudflare API list.
  *
+ * Requests pages starting at `page=1` until an empty page is returned or `result_info.total_pages` is reached.
+ *
  * @param path API path, e.g. `/accounts`
  * @param getItems Returns the items of a page from its `result`
  * @param options Request options
+ * @returns An async generator yielding items from each page
+ * @throws {TypeError} When `CLOUDFLARE_BASE_URL` is invalid or a network error persists
+ * @throws {CloudflareAPIError} When the API returns an error
  */
 export async function* cloudflareFetchPages<R, T>(
 	path: string,
@@ -110,7 +116,7 @@ export async function* cloudflareFetchPages<R, T>(
  * @param path API path, e.g. `/accounts`
  * @param options Request options
  * @returns The parsed Cloudflare API response envelope
- * @throws {TypeError} When `CLOUDFLARE_BASE_URL` is invalid or `body` cannot be serialized
+ * @throws {TypeError} When `CLOUDFLARE_BASE_URL` is invalid, `body` cannot be serialized, or a network error persists
  * @throws {CloudflareAPIError} When the API returns an error
  */
 async function request<T>(path: string, options: CloudflareRequestOptions): Promise<CloudflareResponse<T>> {
@@ -136,31 +142,29 @@ async function request<T>(path: string, options: CloudflareRequestOptions): Prom
 		}
 	}
 
-	const serializedBody = body === undefined ? undefined : JSON.stringify(body);
+	const init: RequestInit = {
+		method,
+		headers: requestHeaders,
+		body: body === undefined ? undefined : JSON.stringify(body),
+	};
 
-	return withRetries(() => sendRequest<T>(url, method, requestHeaders, serializedBody));
+	return withRetries(() => sendRequest<T>(url, init));
 }
 
 /**
  * Sends a single HTTP attempt to the Cloudflare API and validates its envelope.
  *
+ * Transport and timeout errors while reading a 2xx body are rethrown so retries
+ * and final failures preserve the underlying error.
+ *
  * @param url Fully resolved request URL
- * @param method HTTP method
- * @param headers Request headers
- * @param body Optional serialized JSON body
+ * @param init Fetch options excluding the per-attempt timeout signal
  * @returns The parsed Cloudflare API response envelope
- * @throws {CloudflareAPIError} When the response is non-OK or reports `success: false`
+ * @throws {CloudflareAPIError} When the response is non-OK, reports `success: false`, or has an invalid JSON body
  */
-async function sendRequest<T>(
-	url: URL,
-	method: "GET" | "POST",
-	headers: Record<string, string>,
-	body: string | undefined
-): Promise<CloudflareResponse<T>> {
+async function sendRequest<T>(url: URL, init: RequestInit): Promise<CloudflareResponse<T>> {
 	const response = await fetch(url, {
-		method,
-		headers,
-		body,
+		...init,
 		signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
 	});
 
@@ -175,7 +179,6 @@ async function sendRequest<T>(
 		if (response.ok && !(error instanceof SyntaxError)) {
 			throw error;
 		}
-		// Handled below
 	}
 
 	if (!response.ok || !responseBody?.success) {
@@ -190,6 +193,16 @@ async function sendRequest<T>(
 	return responseBody;
 }
 
+/**
+ * Runs an async action up to `MAX_ATTEMPTS` times for retryable errors.
+ *
+ * Honors `Retry-After` delays up to `MAX_RETRY_AFTER_MS` and fails fast when a
+ * longer wait is requested.
+ *
+ * @param action The request attempt to execute
+ * @returns The result of the first successful attempt
+ * @throws The last error once retries are exhausted or when an error is not retryable
+ */
 async function withRetries<T>(action: () => Promise<T>): Promise<T> {
 	for (let attempt = 1; ; attempt++) {
 		try {
@@ -200,16 +213,17 @@ async function withRetries<T>(action: () => Promise<T>): Promise<T> {
 			}
 
 			const retryAfterMs = error instanceof CloudflareAPIError ? error.retryAfterMs : undefined;
-			if (retryAfterMs !== undefined && retryAfterMs > MAX_RETRY_AFTER_MS) {
-				throw error;
-			}
-
-			const waitMs = retryAfterMs ?? getBackoffMs(attempt, error);
+			let waitMs: number;
 			if (retryAfterMs !== undefined) {
+				if (retryAfterMs > MAX_RETRY_AFTER_MS) {
+					throw error;
+				}
+				waitMs = retryAfterMs;
 				logger.info(
 					`Received a "Retry-After" header from the Cloudflare API. Waiting ${Math.ceil(retryAfterMs / 1000)} second(s) before retrying...`
 				);
 			} else {
+				waitMs = getBackoffMs(attempt, error);
 				const reason = error instanceof Error ? error.message : String(error);
 				logger.debug(
 					`Retrying Cloudflare API request (attempt ${attempt + 1}/${MAX_ATTEMPTS}) after error: ${reason}`
@@ -221,6 +235,15 @@ async function withRetries<T>(action: () => Promise<T>): Promise<T> {
 	}
 }
 
+/**
+ * Determines whether a failed request attempt should be retried.
+ *
+ * Retries 408, 429, 5xx responses, invalid 2xx/3xx response bodies, `fetch` network errors,
+ * and per-request timeouts.
+ *
+ * @param error Error thrown by an attempt
+ * @returns `true` if the error is transient and retryable
+ */
 function isRetryable(error: unknown): boolean {
 	if (error instanceof CloudflareAPIError) {
 		const { status } = error;
@@ -232,8 +255,13 @@ function isRetryable(error: unknown): boolean {
 }
 
 /**
- * Exponential backoff with up to 25% jitter.
- * Rate limited requests wait at least 1 second.
+ * Calculates exponential backoff delay with up to 25% jitter.
+ *
+ * Rate-limited (429) responses wait at least `MIN_RATE_LIMIT_RETRY_DELAY_MS`.
+ *
+ * @param attempt 1-based index of the failed attempt
+ * @param error Error thrown by the failed attempt
+ * @returns Delay in milliseconds before the next retry
  */
 function getBackoffMs(attempt: number, error: unknown): number {
 	const backoffMs =
@@ -245,7 +273,12 @@ function getBackoffMs(attempt: number, error: unknown): number {
 }
 
 /**
- * Parses the `Retry-After` header, either a number of seconds or a date.
+ * Parses the `Retry-After` header into a non-negative delay in milliseconds.
+ *
+ * Supports both delta-seconds and HTTP-date values.
+ *
+ * @param headers Response headers
+ * @returns Delay in milliseconds, or `undefined` when absent or unparseable
  */
 function getRetryAfterMs(headers: Headers): number | undefined {
 	const retryAfter = headers.get("retry-after");
