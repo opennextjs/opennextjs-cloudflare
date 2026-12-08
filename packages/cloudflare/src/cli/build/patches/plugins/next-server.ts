@@ -5,6 +5,7 @@
  *
  * - Inline `getBuildId` as it relies on `readFileSync` that is not supported by workerd
  * - Override the cache and composable cache handlers
+ * - Do not load the middleware, it is run by OpenNext
  */
 
 import path from "node:path";
@@ -39,8 +40,9 @@ export function patchNextServer(updater: ContentUpdater, buildOpts: BuildOptions
 				);
 				contents = patchCode(contents, createComposableCacheHandlersRule(composableCacheHandler));
 
-				// Node middleware are not supported on Cloudflare yet
+				// The middleware is run by OpenNext, outside of `NextNodeServer`
 				contents = patchCode(contents, disableNodeMiddlewareRule);
+				contents = patchCode(contents, disableMiddlewareConfigRule);
 
 				contents = patchCode(contents, attachRequestMetaRule);
 
@@ -58,6 +60,25 @@ rule:
     context: "class { async loadNodeMiddleware($$$PARAMS) { $$$_ } }"
 fix: |-
   async loadNodeMiddleware($$$PARAMS) {
+    // patched by open next
+  }
+`;
+
+/**
+ * Do not try to load the Node middleware config.
+ *
+ * Next 16.5 moved the dynamic `require` of `functions-config-manifest.json` from
+ * `loadNodeMiddleware` to the new synchronous `getMiddlewareConfig`, called by `getMiddleware`
+ * for every app without an edge middleware. The dynamic `require` throws on workerd, failing
+ * every request. The middleware is run by OpenNext outside of `NextNodeServer`.
+ */
+export const disableMiddlewareConfigRule = `
+rule:
+  pattern:
+    selector: method_definition
+    context: "class { getMiddlewareConfig($$$PARAMS) { $$$_ } }"
+fix: |-
+  getMiddlewareConfig($$$PARAMS) {
     // patched by open next
   }
 `;
