@@ -1,3 +1,4 @@
+import logger from "@opennextjs/aws/logger.js";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { CloudflareAPIError, cloudflareFetch, cloudflareFetchPages } from "./cloudflare-api.js";
@@ -38,6 +39,8 @@ describe("cloudflareFetch", () => {
 		// HTTP dates have a precision of one second
 		vi.useFakeTimers({ now: new Date("2026-01-01T00:00:00Z") });
 		vi.stubGlobal("fetch", fetchMock);
+		vi.spyOn(logger, "info").mockImplementation(() => {});
+		vi.spyOn(logger, "debug").mockImplementation(() => {});
 	});
 
 	afterEach(() => {
@@ -265,6 +268,22 @@ describe("cloudflareFetch", () => {
 		expect(error.status).toBe(429);
 		expect(error.retryAfterMs).toBe(120_000);
 		expect(fetchMock).toHaveBeenCalledOnce();
+		expect(logger.info).not.toHaveBeenCalled();
+	});
+
+	test("logs info when waiting on Retry-After and debug on other retries", async () => {
+		fetchMock
+			.mockResolvedValueOnce(failure(429, undefined, { "Retry-After": "3" }))
+			.mockResolvedValueOnce(failure(503))
+			.mockResolvedValueOnce(success("ok"));
+
+		expect(await settle(cloudflareFetch("/accounts", { auth }))).toEqual({ value: "ok" });
+		expect(logger.info).toHaveBeenCalledWith(
+			'Received a "Retry-After" header from the Cloudflare API. Waiting 3 second(s) before retrying...'
+		);
+		expect(logger.debug).toHaveBeenCalledWith(
+			expect.stringContaining("Retrying Cloudflare API request (attempt 3/3) after error:")
+		);
 	});
 });
 

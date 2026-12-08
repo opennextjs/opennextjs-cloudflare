@@ -2,6 +2,8 @@
  * Minimal client for the few Cloudflare REST API calls made by the CLI.
  */
 
+import logger from "@opennextjs/aws/logger.js";
+
 const DEFAULT_BASE_URL = "https://api.cloudflare.com/client/v4";
 const MAX_ATTEMPTS = 3;
 const REQUEST_TIMEOUT_MS = 60_000;
@@ -202,7 +204,19 @@ async function withRetries<T>(action: () => Promise<T>): Promise<T> {
 				throw error;
 			}
 
-			await new Promise((resolve) => setTimeout(resolve, retryAfterMs ?? getBackoffMs(attempt, error)));
+			const waitMs = retryAfterMs ?? getBackoffMs(attempt, error);
+			if (retryAfterMs !== undefined) {
+				logger.info(
+					`Received a "Retry-After" header from the Cloudflare API. Waiting ${Math.ceil(retryAfterMs / 1000)} second(s) before retrying...`
+				);
+			} else {
+				const reason = error instanceof Error ? error.message : String(error);
+				logger.debug(
+					`Retrying Cloudflare API request (attempt ${attempt + 1}/${MAX_ATTEMPTS}) after error: ${reason}`
+				);
+			}
+
+			await new Promise((resolve) => setTimeout(resolve, waitMs));
 		}
 	}
 }
