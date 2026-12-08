@@ -5,16 +5,8 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { runWrangler } from "../commands/utils/run-wrangler.js";
+import { CloudflareAPIError, cloudflareFetch } from "./cloudflare-api.js";
 import { createWranglerConfigFile } from "./create-wrangler-config.js";
-
-const { MockNotFoundError, mockR2BucketsGet, mockR2BucketsCreate } = vi.hoisted(() => {
-	class MockNotFoundError extends Error {}
-	return {
-		MockNotFoundError,
-		mockR2BucketsGet: vi.fn(),
-		mockR2BucketsCreate: vi.fn(),
-	};
-});
 
 // Mock findPackagerAndRoot
 vi.mock("@opennextjs/aws/build/helper.js", () => ({
@@ -26,23 +18,11 @@ vi.mock("../commands/utils/run-wrangler.js", () => ({
 	runWrangler: vi.fn(),
 }));
 
-// Mock cloudflare SDK
-vi.mock("cloudflare", () => {
-	class MockCloudflare {
-		static NotFoundError = MockNotFoundError;
-
-		accounts = { list: vi.fn(() => []) };
-
-		r2 = {
-			buckets: {
-				get: mockR2BucketsGet,
-				create: mockR2BucketsCreate,
-			},
-		};
-	}
-
-	return { default: MockCloudflare };
-});
+// Mock the Cloudflare API calls
+vi.mock("./cloudflare-api.js", async (importOriginal) => ({
+	...(await importOriginal<typeof import("./cloudflare-api.js")>()),
+	cloudflareFetch: vi.fn(),
+}));
 
 // Mock askAccountSelection (imported by the module but not reached in our tests)
 vi.mock("./ask-account-selection.js", () => ({
@@ -78,8 +58,7 @@ describe("createWranglerConfigFile", () => {
 			stderr: "",
 		});
 		// Bucket doesn't exist yet → create it
-		mockR2BucketsGet.mockRejectedValue(new MockNotFoundError("not found"));
-		mockR2BucketsCreate.mockResolvedValue({});
+		vi.mocked(cloudflareFetch).mockRejectedValueOnce(new CloudflareAPIError(404)).mockResolvedValueOnce({});
 
 		const result = await createWranglerConfigFile(tmpDir);
 

@@ -1,0 +1,208 @@
+/**
+ * Minimal client for the few Cloudflare REST API calls made by the CLI.
+ */
+
+const DEFAULT_BASE_URL = "https://api.cloudflare.com/client/v4";
+const MAX_ATTEMPTS = 3;
+const REQUEST_TIMEOUT_MS = 60_000;
+const INITIAL_RETRY_DELAY_MS = 500;
+const MAX_RETRY_DELAY_MS = 8_000;
+const MIN_RATE_LIMIT_RETRY_DELAY_MS = 1_000;
+// Fail fast rather than waiting for an unreasonable amount of time
+const MAX_RETRY_AFTER_MS = 60_000;
+
+export type CloudflareAuth = { apiToken: string } | { apiKey: string; apiEmail: string };
+
+export type CloudflareRequestOptions = {
+	auth: CloudflareAuth;
+	method?: "GET" | "POST";
+	query?: Record<string, string | number>;
+	body?: unknown;
+	headers?: Record<string, string | undefined>;
+};
+
+type CloudflareResponseError = { code: number; message: string };
+
+type CloudflareResponse<T> = {
+	success: boolean;
+	errors?: CloudflareResponseError[];
+	result: T;
+	result_info?: { total_pages?: number };
+};
+
+export class CloudflareAPIError extends Error {
+	constructor(
+		/** HTTP status of the response */
+		readonly status: number,
+		/** Errors returned by the API */
+		readonly errors: CloudflareResponseError[] = [],
+		/** Delay requested by the `Retry-After` header */
+		readonly retryAfterMs?: number,
+		/** Whether the response body could not be parsed */
+		readonly invalidBody = false
+	) {
+		const details = errors.length
+			? errors.map(({ code, message }) => `${message} [code: ${code}]`).join(", ")
+			: invalidBody
+				? "the response body is not valid JSON"
+				: "no error details";
+		super(`Cloudflare API request failed with status ${status}: ${details}`);
+		this.name = "CloudflareAPIError";
+	}
+
+	/** Code of the first error returned by the API */
+	get code(): number | undefined {
+		return this.errors[0]?.code;
+	}
+}
+
+/**
+ * Sends a request to the Cloudflare API and returns its `result`.
+ *
+ * Network errors, timeouts, 408, 429 and 5xx responses, and bodies that fail to parse are retried.
+ *
+ * @param path API path, e.g. `/accounts`
+ * @param options Request options
+ * @returns The `result` of the response
+ * @throws {CloudflareAPIError} When the API returns an error
+ */
+export async function cloudflareFetch<T>(path: string, options: CloudflareRequestOptions): Promise<T> {
+	const { result } = await withRetries(() => request<T>(path, options));
+	return result;
+}
+
+/**
+ * Iterates over the items of a paginated Cloudflare API list.
+ *
+ * @param path API path, e.g. `/accounts`
+ * @param getItems Returns the items of a page from its `result`
+ * @param options Request options
+ */
+export async function* cloudflareFetchPages<R, T>(
+	path: string,
+	getItems: (result: R) => T[] | undefined,
+	options: CloudflareRequestOptions
+): AsyncGenerator<T> {
+	for (let page = 1; ; page++) {
+		const { result, result_info } = await withRetries(() =>
+			request<R>(path, { ...options, query: { ...options.query, page } })
+		);
+		const items = getItems(result) ?? [];
+
+		yield* items;
+
+		const totalPages = result_info?.total_pages;
+		if (items.length === 0 || (totalPages !== undefined && page >= totalPages)) {
+			return;
+		}
+	}
+}
+
+async function request<T>(path: string, options: CloudflareRequestOptions): Promise<CloudflareResponse<T>> {
+	const { auth, method = "GET", query = {}, body, headers = {} } = options;
+	const baseUrl = (process.env.CLOUDFLARE_BASE_URL || DEFAULT_BASE_URL).replace(/\/+$/, "");
+	const url = new URL(`${baseUrl}${path}`);
+	for (const [name, value] of Object.entries(query)) {
+		url.searchParams.set(name, String(value));
+	}
+
+	const requestHeaders: Record<string, string> = {
+		Accept: "application/json",
+		// Compressed responses failed to decode (#1285, #1296)
+		"Accept-Encoding": "identity",
+		...("apiToken" in auth
+			? { Authorization: `Bearer ${auth.apiToken}` }
+			: { "X-Auth-Key": auth.apiKey, "X-Auth-Email": auth.apiEmail }),
+		...(body === undefined ? {} : { "Content-Type": "application/json" }),
+	};
+	for (const [name, value] of Object.entries(headers)) {
+		if (value !== undefined) {
+			requestHeaders[name] = value;
+		}
+	}
+
+	const response = await fetch(url, {
+		method,
+		headers: requestHeaders,
+		body: body === undefined ? undefined : JSON.stringify(body),
+		signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+	});
+
+	let responseBody: CloudflareResponse<T> | undefined;
+	try {
+		responseBody = (await response.json()) as CloudflareResponse<T>;
+	} catch {
+		// Handled below
+	}
+
+	if (!response.ok || !responseBody?.success) {
+		throw new CloudflareAPIError(
+			response.status,
+			responseBody?.errors,
+			getRetryAfterMs(response.headers),
+			responseBody === undefined
+		);
+	}
+
+	return responseBody;
+}
+
+async function withRetries<T>(action: () => Promise<T>): Promise<T> {
+	for (let attempt = 1; ; attempt++) {
+		try {
+			return await action();
+		} catch (error) {
+			if (attempt >= MAX_ATTEMPTS || !isRetryable(error)) {
+				throw error;
+			}
+
+			const retryAfterMs = error instanceof CloudflareAPIError ? error.retryAfterMs : undefined;
+			if (retryAfterMs !== undefined && retryAfterMs > MAX_RETRY_AFTER_MS) {
+				throw error;
+			}
+
+			await new Promise((resolve) => setTimeout(resolve, retryAfterMs ?? getBackoffMs(attempt, error)));
+		}
+	}
+}
+
+function isRetryable(error: unknown): boolean {
+	if (error instanceof CloudflareAPIError) {
+		const { status } = error;
+		return status === 408 || status === 429 || status >= 500 || (error.invalidBody && status < 400);
+	}
+
+	// `fetch` throws a `TypeError` on network errors, and `AbortSignal.timeout()` a "TimeoutError"
+	return error instanceof TypeError || (error instanceof Error && error.name === "TimeoutError");
+}
+
+/**
+ * Exponential backoff with up to 25% jitter.
+ * Rate limited requests wait at least 1 second.
+ */
+function getBackoffMs(attempt: number, error: unknown): number {
+	const backoffMs =
+		Math.min(INITIAL_RETRY_DELAY_MS * 2 ** (attempt - 1), MAX_RETRY_DELAY_MS) * (1 - Math.random() * 0.25);
+
+	return error instanceof CloudflareAPIError && error.status === 429
+		? Math.max(backoffMs, MIN_RATE_LIMIT_RETRY_DELAY_MS)
+		: backoffMs;
+}
+
+/**
+ * Parses the `Retry-After` header, either a number of seconds or a date.
+ */
+function getRetryAfterMs(headers: Headers): number | undefined {
+	const retryAfter = headers.get("retry-after");
+	if (!retryAfter) {
+		return undefined;
+	}
+
+	const seconds = Number(retryAfter);
+	if (Number.isFinite(seconds)) {
+		return Math.max(seconds * 1000, 0);
+	}
+
+	const date = Date.parse(retryAfter);
+	return Number.isNaN(date) ? undefined : Math.max(date - Date.now(), 0);
+}

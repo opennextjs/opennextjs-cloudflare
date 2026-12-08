@@ -57,7 +57,6 @@
 		"@dotenvx/dotenvx": "catalog:",
 		"@opennextjs/aws": "4.2.2",
 		"ci-info": "^4.2.0",
-		"cloudflare": "^4.4.1",
 		"comment-json": "^4.5.1",
 		"enquirer": "^2.4.1",
 		"esbuild": "catalog:",

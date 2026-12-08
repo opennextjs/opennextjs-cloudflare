@@ -20,18 +20,20 @@
  * - a new entry is added for the new deployment id with the "current" version
  */
 
-// re-enable when types are fixed in the cloudflare lib
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import path from "node:path";
 
 import { loadConfig } from "@opennextjs/aws/adapters/config/util.js";
 import type { BuildOptions } from "@opennextjs/aws/build/helper.js";
 import logger from "@opennextjs/aws/logger.js";
-import { Cloudflare, NotFoundError } from "cloudflare";
-import type { VersionGetResponse } from "cloudflare/resources/workers/scripts/versions.js";
 
 import type { OpenNextConfig } from "../../api/index.js";
 import { CURRENT_VERSION_ID, DEPLOYMENT_MAPPING_ENV_NAME } from "../templates/skew-protection.js";
+import {
+	CloudflareAPIError,
+	type CloudflareAuth,
+	cloudflareFetch,
+	cloudflareFetchPages,
+} from "../utils/cloudflare-api.js";
 import type { WorkerEnvVar } from "./utils/helpers.js";
 
 /** Maximum number of versions to list */
@@ -42,6 +44,13 @@ const MS_PER_DAY = 24 * 3600 * 1000;
 
 /** Worker-version trigger types that produce a full upload (assets + code). */
 const UPLOAD_TRIGGER_TYPES = new Set(["upload", "version_upload"]);
+
+/** The fields used from the versions returned by the Workers versions API. */
+type WorkerVersion = {
+	id?: string;
+	metadata?: { created_on?: string; annotations?: Record<string, string> };
+	resources?: { bindings?: { name: string; type: string; text?: string }[] };
+};
 
 /**
  * Compute the deployment mapping for a deployment.
@@ -95,17 +104,12 @@ export async function getDeploymentMapping(
 		process.exit(1);
 	}
 
-	const apiToken = envVars.CF_WORKERS_SCRIPTS_API_TOKEN!;
+	const auth = { apiToken: envVars.CF_WORKERS_SCRIPTS_API_TOKEN! };
 	const accountId = envVars.CF_ACCOUNT_ID!;
-
-	const client = new Cloudflare({
-		apiToken,
-		defaultHeaders: { "Accept-Encoding": "identity" },
-	});
 	const scriptName = envVars.CF_WORKER_NAME!;
 
 	const deployedVersions = await listWorkerVersions(scriptName, {
-		client,
+		auth,
 		accountId,
 		maxNumberOfVersions: config.cloudflare?.skewProtection?.maxNumberOfVersions,
 		afterTimeMs: config.cloudflare?.skewProtection?.maxVersionAgeDays
@@ -117,7 +121,7 @@ export async function getDeploymentMapping(
 		deployedVersions.length === 0
 			? {}
 			: await getExistingDeploymentMapping(scriptName, deployedVersions[0]!.id, {
-					client,
+					auth,
 					accountId,
 				});
 
@@ -170,7 +174,7 @@ export function updateDeploymentMapping(
  *
  * @param scriptName The name of the worker script
  * @param versionId The version Id to retrieve
- * @param options.client A Cloudflare API client
+ * @param options.auth The Cloudflare API credentials
  * @param options.accountId The Cloudflare account id
  * @returns The deployment mapping
  */
@@ -178,16 +182,18 @@ async function getExistingDeploymentMapping(
 	scriptName: string,
 	versionId: string,
 	options: {
-		client: Cloudflare;
+		auth: CloudflareAuth;
 		accountId: string;
 	}
 ): Promise<Record<string, string>> {
-	// See https://github.com/cloudflare/cloudflare-typescript/issues/2652
-	const bindings =
-		((await getVersionDetail(scriptName, versionId, options)).resources.bindings as any[]) ?? [];
+	const bindings = (await getVersionDetail(scriptName, versionId, options)).resources?.bindings ?? [];
 
 	for (const binding of bindings) {
-		if (binding.name === DEPLOYMENT_MAPPING_ENV_NAME && binding.type == "plain_text") {
+		if (
+			binding.name === DEPLOYMENT_MAPPING_ENV_NAME &&
+			binding.type == "plain_text" &&
+			binding.text !== undefined
+		) {
 			return JSON.parse(binding.text);
 		}
 	}
@@ -200,7 +206,7 @@ async function getExistingDeploymentMapping(
  *
  * @param scriptName The name of the worker script
  * @param versionId The version Id to retrieve
- * @param options.client A Cloudflare API client
+ * @param options.auth The Cloudflare API credentials
  * @param options.accountId The Cloudflare account id
 
  * @returns the version information
@@ -209,13 +215,13 @@ async function getVersionDetail(
 	scriptName: string,
 	versionId: string,
 	options: {
-		client: Cloudflare;
+		auth: CloudflareAuth;
 		accountId: string;
 	}
-): Promise<VersionGetResponse> {
-	const { client, accountId } = options;
-	return await client.workers.scripts.versions.get(scriptName, versionId, {
-		account_id: accountId,
+): Promise<WorkerVersion> {
+	const { auth, accountId } = options;
+	return await cloudflareFetch(`/accounts/${accountId}/workers/scripts/${scriptName}/versions/${versionId}`, {
+		auth,
 	});
 }
 
@@ -223,7 +229,7 @@ async function getVersionDetail(
  * Retrieve the versions for the script
  *
  * @param scriptName The name of the worker script
- * @param options.client A Cloudflare API client
+ * @param options.auth The Cloudflare API credentials
  * @param options.accountId The Cloudflare account id
  * @param options.afterTimeMs Only list version more recent than this time - default to 7 days
  * @param options.maxNumberOfVersions The maximum number of version to return - default to 20 versions.
@@ -232,7 +238,7 @@ async function getVersionDetail(
 export async function listWorkerVersions(
 	scriptName: string,
 	options: {
-		client: Cloudflare;
+		auth: CloudflareAuth;
 		accountId: string;
 		afterTimeMs?: number;
 		maxNumberOfVersions?: number;
@@ -240,19 +246,21 @@ export async function listWorkerVersions(
 ): Promise<{ id: string; createdOnMs: number }[]> {
 	const versions = [];
 	const {
-		client,
+		auth,
 		accountId,
 		afterTimeMs = new Date().getTime() - MAX_VERSION_AGE_DAYS * 24 * 3600 * 1000,
 		maxNumberOfVersions = MAX_NUMBER_OF_VERSIONS,
 	} = options;
 
 	try {
-		for await (const version of client.workers.scripts.versions.list(scriptName, {
-			account_id: accountId,
-		})) {
+		for await (const version of cloudflareFetchPages(
+			`/accounts/${accountId}/workers/scripts/${scriptName}/versions`,
+			(result: { items?: WorkerVersion[] }) => result.items,
+			{ auth }
+		)) {
 			const id = version.id;
 			const createdOn = version.metadata?.created_on;
-			const triggeredBy = (version.metadata as any)?.annotations?.["workers/triggered_by"];
+			const triggeredBy = version.metadata?.annotations?.["workers/triggered_by"];
 
 			if (id && createdOn) {
 				const createdOnMs = new Date(createdOn).getTime();
@@ -272,7 +280,7 @@ export async function listWorkerVersions(
 			}
 		}
 	} catch (e) {
-		if (e instanceof NotFoundError && e.status === 404) {
+		if (e instanceof CloudflareAPIError && e.status === 404) {
 			// The worker has not been deployed before, no previous versions.
 			return [];
 		}
