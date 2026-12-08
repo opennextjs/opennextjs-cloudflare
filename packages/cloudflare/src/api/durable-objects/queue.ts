@@ -193,30 +193,19 @@ export class DOQueueHandler extends DurableObject<CloudflareEnv> {
 	/**
 	 * Retries the failed revalidations when the alarm fires.
 	 *
-	 * Retries, one after the other, every failed revalidation that is due, plus the earliest one that is
-	 * not due yet. A retry that fails again is added back to the failed state, which sets a new alarm.
-	 * An alarm is then set for the failed revalidations that were not retried.
+	 * Retries, one after the other, every failed revalidation that is due. A retry that fails again is
+	 * added back to the failed state, which sets a new alarm if needed. An alarm is then scheduled
+	 * if needed for the failed revalidations that were not retried.
 	 *
-	 * @returns A promise that resolves when all the retries are done and the next alarm is set.
-	 * @throws When a retry rejects (see `executeRevalidation`), or when setting the alarm fails.
+	 * @returns A promise that resolves when all the retries are done and the next alarm is set if needed.
+	 * @throws When a retry rejects (see `executeRevalidation`), or when reading or setting the alarm fails.
 	 */
 	override async alarm() {
 		const currentDateTime = Date.now();
 		// The events that are due
-		const expiredEvents: FailedState[] = [];
-		// The earliest event that is not due yet
-		let nextEventToRetry: FailedState | undefined;
-		for (const event of this.routeInFailedState.values()) {
-			if (event.nextAlarmMs <= currentDateTime) {
-				expiredEvents.push(event);
-			} else if (!nextEventToRetry || event.nextAlarmMs < nextEventToRetry.nextAlarmMs) {
-				nextEventToRetry = event;
-			}
-		}
-		if (nextEventToRetry) {
-			debug(`Retrying revalidation for ${getRouteKey(nextEventToRetry.msg)}`);
-			await this.executeRevalidation(nextEventToRetry.msg);
-		}
+		const expiredEvents = Array.from(this.routeInFailedState.values()).filter(
+			({ nextAlarmMs }) => nextAlarmMs <= currentDateTime
+		);
 		for (const event of expiredEvents) {
 			debug(`Retrying revalidation for ${getRouteKey(event.msg)}`);
 			await this.executeRevalidation(event.msg);
@@ -322,7 +311,7 @@ export class DOQueueHandler extends DurableObject<CloudflareEnv> {
 	}
 
 	/**
-	 * Adds a route to the failed state, or updates its entry, and sets an alarm to retry it.
+	 * Adds a route to the failed state, or updates its entry, and makes sure an alarm retries it.
 	 *
 	 * The first retry is scheduled 2 seconds later. The next ones are scheduled
 	 * `2 ** (retryCount + 1) * revalidationRetryInterval` later, where `retryCount` is the number of
@@ -332,8 +321,8 @@ export class DOQueueHandler extends DurableObject<CloudflareEnv> {
 	 * The entry is persisted to the `failed_state` table unless SQLite is disabled.
 	 *
 	 * @param msg Message of the failed revalidation.
-	 * @returns A promise that resolves when the failed state is updated and the alarm is set.
-	 * @throws When the SQL write or setting the alarm fails.
+	 * @returns A promise that resolves when the failed state is updated and the alarm is set if needed.
+	 * @throws When the SQL write, or reading or setting the alarm fails.
 	 */
 	protected async addToFailedState(msg: QueueMessage) {
 		debug(`Adding ${getRouteKey(msg)} to the failed state`);
@@ -393,24 +382,25 @@ export class DOQueueHandler extends DurableObject<CloudflareEnv> {
 	/**
 	 * Sets an alarm for the earliest failed revalidation.
 	 *
-	 * Does nothing when an alarm is already set or when no revalidation is in the failed state.
-	 * When the earliest retry time is in the past, the alarm is set `revalidationRetryInterval` from now.
+	 * Does nothing when no revalidation is in the failed state or when the existing alarm fires at or
+	 * before that time. An alarm in the past fires right away, so an overdue revalidation (e.g. one that
+	 * became due while the alarm was retrying others) is retried by the next alarm without waiting.
 	 *
-	 * @returns A promise that resolves when the alarm is set.
+	 * @returns A promise that resolves when the alarm is checked and set if needed.
 	 * @throws When reading or setting the alarm fails.
 	 */
 	protected async addAlarm() {
-		const existingAlarm = await this.ctx.storage.getAlarm({ allowConcurrency: false });
-		if (existingAlarm) return;
 		if (this.routeInFailedState.size === 0) return;
 
-		let nextAlarmToSetup = Math.min(
-			...Array.from(this.routeInFailedState.values()).map(({ nextAlarmMs }) => nextAlarmMs)
+		// An existing alarm in the past is about to run and is kept: `getAlarm()` returns its time when
+		// called from the constructor on the wakeup for that alarm, or while the platform retries a failed
+		// `alarm()`.
+		const existingAlarm = await this.ctx.storage.getAlarm({ allowConcurrency: false });
+		const nextAlarmToSetup = Math.min(
+			...Array.from(this.routeInFailedState.values(), ({ nextAlarmMs }) => nextAlarmMs)
 		);
-		if (nextAlarmToSetup < Date.now()) {
-			// We don't want to set an alarm in the past
-			nextAlarmToSetup = Date.now() + this.revalidationRetryInterval;
-		}
+		if (existingAlarm !== null && existingAlarm <= nextAlarmToSetup) return;
+
 		await this.ctx.storage.setAlarm(nextAlarmToSetup);
 	}
 
@@ -422,7 +412,7 @@ export class DOQueueHandler extends DurableObject<CloudflareEnv> {
 	 * not restored, as their outcome is unknown. Does nothing when SQLite is disabled.
 	 *
 	 * @returns A promise that resolves when the state is restored.
-	 * @throws When a SQL statement fails, a row cannot be parsed, or setting the alarm fails.
+	 * @throws When a SQL statement fails, a row cannot be parsed, or reading or setting the alarm fails.
 	 */
 	protected async initState() {
 		if (this.disableSQLite) return;
