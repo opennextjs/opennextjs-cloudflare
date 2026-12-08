@@ -130,7 +130,10 @@ async function request<T>(path: string, options: CloudflareRequestOptions): Prom
 
 	let responseBody: CloudflareResponse<T> | undefined;
 	try {
-		responseBody = (await response.json()) as CloudflareResponse<T>;
+		const parsed: unknown = await response.json();
+		if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) {
+			responseBody = parsed as CloudflareResponse<T>;
+		}
 	} catch {
 		// Handled below
 	}
@@ -138,7 +141,7 @@ async function request<T>(path: string, options: CloudflareRequestOptions): Prom
 	if (!response.ok || !responseBody?.success) {
 		throw new CloudflareAPIError(
 			response.status,
-			responseBody?.errors,
+			Array.isArray(responseBody?.errors) ? responseBody.errors : [],
 			getRetryAfterMs(response.headers),
 			responseBody === undefined
 		);

@@ -124,12 +124,28 @@ describe("cloudflareFetch", () => {
 		expect(fetchMock).toHaveBeenCalledOnce();
 	});
 
+	test("does not crash or retry when `errors` is null on a non-retryable response", async () => {
+		fetchMock.mockResolvedValue(
+			jsonResponse({ success: false, errors: null, result: null }, { status: 400 })
+		);
+
+		const { error } = (await settle(cloudflareFetch("/accounts", { auth }))) as { error: CloudflareAPIError };
+
+		expect(error).toBeInstanceOf(CloudflareAPIError);
+		expect(error.status).toBe(400);
+		expect(error.errors).toEqual([]);
+		expect(error.code).toBeUndefined();
+		expect(error.message).toBe("Cloudflare API request failed with status 400: no error details");
+		expect(fetchMock).toHaveBeenCalledOnce();
+	});
+
 	test.each([
 		["a 500 response", () => failure(500)],
 		["a 502 response with no JSON body", () => new Response("Bad Gateway", { status: 502 })],
 		["a 408 response", () => failure(408)],
 		["a 429 response", () => failure(429)],
 		["a body that is not JSON", () => new Response("<html>", { status: 200 })],
+		["a JSON null body", () => jsonResponse(null, { status: 200 })],
 	])("retries %s", async (_, response) => {
 		fetchMock.mockResolvedValueOnce(response()).mockResolvedValueOnce(success("ok"));
 
