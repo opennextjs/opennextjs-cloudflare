@@ -176,14 +176,15 @@ describe("cloudflareFetch", () => {
 	});
 
 	test.each([
-		["a body stream timeout", () => new DOMException("Timed out reading body", "TimeoutError")],
-		["a body stream network error", () => new TypeError("terminated")],
-	])("retries and preserves %s on a 200 response", async (_, createError) => {
+		["a body stream timeout", 200, () => new DOMException("Timed out reading body", "TimeoutError")],
+		["a body stream network error", 200, () => new TypeError("terminated")],
+		["a body stream network error", 400, () => new TypeError("terminated")],
+	])("retries and preserves %s on a %i response", async (_, status, createError) => {
 		fetchMock.mockImplementation(
 			async () =>
 				({
-					ok: true,
-					status: 200,
+					ok: status < 400,
+					status,
 					headers: new Headers(),
 					json: () => Promise.reject(createError()),
 				}) as unknown as Response

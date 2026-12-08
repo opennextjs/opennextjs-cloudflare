@@ -8,7 +8,6 @@ const DEFAULT_BASE_URL = "https://api.cloudflare.com/client/v4";
 const MAX_ATTEMPTS = 3;
 const REQUEST_TIMEOUT_MS = 60_000;
 const INITIAL_RETRY_DELAY_MS = 500;
-const MAX_RETRY_DELAY_MS = 8_000;
 const MIN_RATE_LIMIT_RETRY_DELAY_MS = 1_000;
 // Fail fast rather than waiting for an unreasonable amount of time
 const MAX_RETRY_AFTER_MS = 60_000;
@@ -154,13 +153,14 @@ async function request<T>(path: string, options: CloudflareRequestOptions): Prom
 /**
  * Sends a single HTTP attempt to the Cloudflare API and validates its envelope.
  *
- * Transport and timeout errors while reading a 2xx body are rethrown so retries
- * and final failures preserve the underlying error.
+ * Transport and timeout errors while reading the body are rethrown so they are
+ * retried as network errors and final failures preserve the underlying error.
  *
  * @param url Fully resolved request URL
  * @param init Fetch options excluding the per-attempt timeout signal
  * @returns The parsed Cloudflare API response envelope
  * @throws {CloudflareAPIError} When the response is non-OK, reports `success: false`, or has an invalid JSON body
+ * @throws {TypeError} When a network error occurs
  */
 async function sendRequest<T>(url: URL, init: RequestInit): Promise<CloudflareResponse<T>> {
 	const response = await fetch(url, {
@@ -175,8 +175,8 @@ async function sendRequest<T>(url: URL, init: RequestInit): Promise<CloudflareRe
 			responseBody = parsed as CloudflareResponse<T>;
 		}
 	} catch (error) {
-		// Re-throw transport/timeout errors on 2xx responses so retries and final errors preserve the cause
-		if (response.ok && !(error instanceof SyntaxError)) {
+		// Only a `SyntaxError` means the body is invalid, anything else is a transport or timeout error
+		if (!(error instanceof SyntaxError)) {
 			throw error;
 		}
 	}
@@ -264,8 +264,7 @@ function isRetryable(error: unknown): boolean {
  * @returns Delay in milliseconds before the next retry
  */
 function getBackoffMs(attempt: number, error: unknown): number {
-	const backoffMs =
-		Math.min(INITIAL_RETRY_DELAY_MS * 2 ** (attempt - 1), MAX_RETRY_DELAY_MS) * (1 - Math.random() * 0.25);
+	const backoffMs = INITIAL_RETRY_DELAY_MS * 2 ** (attempt - 1) * (1 - Math.random() * 0.25);
 
 	return error instanceof CloudflareAPIError && error.status === 429
 		? Math.max(backoffMs, MIN_RATE_LIMIT_RETRY_DELAY_MS)
