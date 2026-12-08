@@ -96,6 +96,15 @@ describe("cloudflareFetch", () => {
 		expect(fetchMock.mock.calls[0]![0].toString()).toBe("https://api.example.com/client/v4/accounts");
 	});
 
+	test("fails immediately without retrying when CLOUDFLARE_BASE_URL is invalid", async () => {
+		vi.stubEnv("CLOUDFLARE_BASE_URL", "not-a-valid-url");
+		const setTimeoutSpy = vi.spyOn(globalThis, "setTimeout");
+
+		await expect(cloudflareFetch("/accounts", { auth })).rejects.toThrow(TypeError);
+		expect(fetchMock).not.toHaveBeenCalled();
+		expect(setTimeoutSpy).not.toHaveBeenCalled();
+	});
+
 	test("throws an error with the status and codes of the response", async () => {
 		fetchMock.mockResolvedValue(
 			failure(404, [{ code: 10006, message: "The specified bucket does not exist." }])

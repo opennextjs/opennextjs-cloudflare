@@ -67,7 +67,7 @@ export class CloudflareAPIError extends Error {
  * @throws {CloudflareAPIError} When the API returns an error
  */
 export async function cloudflareFetch<T>(path: string, options: CloudflareRequestOptions): Promise<T> {
-	const { result } = await withRetries(() => request<T>(path, options));
+	const { result } = await request<T>(path, options);
 	return result;
 }
 
@@ -84,9 +84,10 @@ export async function* cloudflareFetchPages<R, T>(
 	options: CloudflareRequestOptions
 ): AsyncGenerator<T> {
 	for (let page = 1; ; page++) {
-		const { result, result_info } = await withRetries(() =>
-			request<R>(path, { ...options, query: { ...options.query, page } })
-		);
+		const { result, result_info } = await request<R>(path, {
+			...options,
+			query: { ...options.query, page },
+		});
 		const items = getItems(result) ?? [];
 
 		yield* items;
@@ -98,6 +99,18 @@ export async function* cloudflareFetchPages<R, T>(
 	}
 }
 
+/**
+ * Prepares and sends a Cloudflare API request with retries.
+ *
+ * URL construction, headers, and JSON serialization run before the retry loop so
+ * deterministic configuration or serialization errors fail immediately.
+ *
+ * @param path API path, e.g. `/accounts`
+ * @param options Request options
+ * @returns The parsed Cloudflare API response envelope
+ * @throws {TypeError} When `CLOUDFLARE_BASE_URL` is invalid or `body` cannot be serialized
+ * @throws {CloudflareAPIError} When the API returns an error
+ */
 async function request<T>(path: string, options: CloudflareRequestOptions): Promise<CloudflareResponse<T>> {
 	const { auth, method = "GET", query = {}, body, headers = {} } = options;
 	const baseUrl = (process.env.CLOUDFLARE_BASE_URL || DEFAULT_BASE_URL).replace(/\/+$/, "");
@@ -121,10 +134,31 @@ async function request<T>(path: string, options: CloudflareRequestOptions): Prom
 		}
 	}
 
+	const serializedBody = body === undefined ? undefined : JSON.stringify(body);
+
+	return withRetries(() => sendRequest<T>(url, method, requestHeaders, serializedBody));
+}
+
+/**
+ * Sends a single HTTP attempt to the Cloudflare API and validates its envelope.
+ *
+ * @param url Fully resolved request URL
+ * @param method HTTP method
+ * @param headers Request headers
+ * @param body Optional serialized JSON body
+ * @returns The parsed Cloudflare API response envelope
+ * @throws {CloudflareAPIError} When the response is non-OK or reports `success: false`
+ */
+async function sendRequest<T>(
+	url: URL,
+	method: "GET" | "POST",
+	headers: Record<string, string>,
+	body: string | undefined
+): Promise<CloudflareResponse<T>> {
 	const response = await fetch(url, {
 		method,
-		headers: requestHeaders,
-		body: body === undefined ? undefined : JSON.stringify(body),
+		headers,
+		body,
 		signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
 	});
 
