@@ -163,6 +163,27 @@ describe("cloudflareFetch", () => {
 		expect(fetchMock).toHaveBeenCalledTimes(2);
 	});
 
+	test.each([
+		["a body stream timeout", () => new DOMException("Timed out reading body", "TimeoutError")],
+		["a body stream network error", () => new TypeError("terminated")],
+	])("retries and preserves %s on a 200 response", async (_, createError) => {
+		fetchMock.mockImplementation(
+			async () =>
+				({
+					ok: true,
+					status: 200,
+					headers: new Headers(),
+					json: () => Promise.reject(createError()),
+				}) as unknown as Response
+		);
+
+		const { error } = (await settle(cloudflareFetch("/accounts", { auth }))) as { error: Error };
+
+		expect(error).not.toBeInstanceOf(CloudflareAPIError);
+		expect(error.name).toBe(createError().name);
+		expect(fetchMock).toHaveBeenCalledTimes(3);
+	});
+
 	test.each([400, 401, 403, 404, 409])("does not retry a %i response", async (status) => {
 		fetchMock.mockResolvedValue(failure(status));
 

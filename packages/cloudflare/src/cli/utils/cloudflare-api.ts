@@ -134,7 +134,11 @@ async function request<T>(path: string, options: CloudflareRequestOptions): Prom
 		if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) {
 			responseBody = parsed as CloudflareResponse<T>;
 		}
-	} catch {
+	} catch (error) {
+		// Re-throw transport/timeout errors on 2xx responses so retries and final errors preserve the cause
+		if (response.ok && !(error instanceof SyntaxError)) {
+			throw error;
+		}
 		// Handled below
 	}
 
