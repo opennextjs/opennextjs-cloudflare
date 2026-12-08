@@ -228,6 +228,19 @@ describe("skew protection", () => {
 				"Cloudflare API request failed with status 403: Authentication error [code: 10000]"
 			);
 		});
+
+		test("encodes dynamic path segments in worker version requests", async () => {
+			mockVersionList([]);
+
+			await listWorkerVersions("my/worker?name", {
+				auth: { apiToken: "test-token" },
+				accountId: "acc/id",
+			});
+
+			expect(fetchMock.mock.calls[0]![0].pathname).toBe(
+				"/client/v4/accounts/acc%2Fid/workers/scripts/my%2Fworker%3Fname/versions"
+			);
+		});
 	});
 });
 

@@ -143,10 +143,13 @@ export async function ensureR2Bucket(
 
 		// Check if bucket already exists
 		try {
-			await cloudflareFetch(`/accounts/${accountId}/r2/buckets/${bucketName}`, {
-				auth: authCredentials,
-				headers: { "cf-r2-jurisdiction": jurisdiction },
-			});
+			await cloudflareFetch(
+				`/accounts/${encodeURIComponent(accountId)}/r2/buckets/${encodeURIComponent(bucketName)}`,
+				{
+					auth: authCredentials,
+					headers: { "cf-r2-jurisdiction": jurisdiction },
+				}
+			);
 			// Bucket exists
 			return { success: true, bucketName };
 		} catch (error) {
@@ -158,7 +161,7 @@ export async function ensureR2Bucket(
 			}
 		}
 
-		await cloudflareFetch(`/accounts/${accountId}/r2/buckets`, {
+		await cloudflareFetch(`/accounts/${encodeURIComponent(accountId)}/r2/buckets`, {
 			auth: authCredentials,
 			method: "POST",
 			body: { name: bucketName },

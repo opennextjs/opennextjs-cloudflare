@@ -220,9 +220,10 @@ async function getVersionDetail(
 	}
 ): Promise<WorkerVersion> {
 	const { auth, accountId } = options;
-	return await cloudflareFetch(`/accounts/${accountId}/workers/scripts/${scriptName}/versions/${versionId}`, {
-		auth,
-	});
+	return await cloudflareFetch(
+		`/accounts/${encodeURIComponent(accountId)}/workers/scripts/${encodeURIComponent(scriptName)}/versions/${encodeURIComponent(versionId)}`,
+		{ auth }
+	);
 }
 
 /**
@@ -254,8 +255,8 @@ export async function listWorkerVersions(
 
 	try {
 		for await (const version of cloudflareFetchPages(
-			`/accounts/${accountId}/workers/scripts/${scriptName}/versions`,
-			(result: { items?: WorkerVersion[] }) => result.items,
+			`/accounts/${encodeURIComponent(accountId)}/workers/scripts/${encodeURIComponent(scriptName)}/versions`,
+			(result: { items?: WorkerVersion[] } | null) => result?.items,
 			{ auth }
 		)) {
 			const id = version.id;

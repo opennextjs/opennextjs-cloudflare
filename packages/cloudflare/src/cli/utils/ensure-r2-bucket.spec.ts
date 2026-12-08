@@ -152,4 +152,20 @@ describe("ensureR2Bucket", () => {
 			"/client/v4/accounts/only-account/r2/buckets/test-bucket"
 		);
 	});
+
+	it("encodes dynamic path segments in bucket requests", async () => {
+		vi.stubEnv("CLOUDFLARE_ACCOUNT_ID", "acc/id");
+		mockToken();
+		fetchMock.mockResolvedValueOnce(failure(404, "The specified bucket does not exist."));
+
+		await expect(ensureR2Bucket("/tmp/app", "my/bucket?name")).resolves.toEqual({
+			success: true,
+			bucketName: "my/bucket?name",
+		});
+
+		expect(fetchMock.mock.calls[0]![0].pathname).toBe(
+			"/client/v4/accounts/acc%2Fid/r2/buckets/my%2Fbucket%3Fname"
+		);
+		expect(fetchMock.mock.calls[1]![0].pathname).toBe("/client/v4/accounts/acc%2Fid/r2/buckets");
+	});
 });
