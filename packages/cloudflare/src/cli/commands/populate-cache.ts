@@ -41,6 +41,7 @@ import {
 } from "../../api/overrides/tag-cache/d1-next-tag-cache.js";
 import { ensureR2Bucket } from "../utils/ensure-r2-bucket.js";
 import { normalizePath } from "../utils/normalize-path.js";
+import { MIN_WRANGLER_COMPATIBILITY_DATE } from "../utils/wrangler-version.js";
 import type { R2Response } from "../workers/r2-cache-types.js";
 import { getEnvFromPlatformProxy, quoteShellMeta, type WorkerEnvVar } from "./utils/helpers.js";
 import type { WranglerTarget } from "./utils/run-wrangler.js";
@@ -310,7 +311,7 @@ async function populateR2IncrementalCache(
 		// Prevent it from discovering the project's wrangler config and leaking unrelated bindings.
 		config: "",
 		entrypoint: handlerPath,
-		compatibilityDate: "2026-01-01",
+		compatibilityDate: MIN_WRANGLER_COMPATIBILITY_DATE,
 		bindings: {
 			R2: {
 				type: "r2_bucket",
