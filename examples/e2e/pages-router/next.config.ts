@@ -131,6 +131,18 @@ const nextConfig: NextConfig = {
 				},
 			],
 		},
+		// A rule is evaluated against the result of the previous ones until the path resolves.
+		// `/fallback/[slug]` is a `fallback: false` page.
+		{ source: "/rewrite-chain-prerendered", destination: "/fallback/fallback" },
+		{
+			source: "/rewrite-chain-not-prerendered",
+			destination: "/fallback/not-prerendered",
+		},
+		{
+			source: "/fallback/:slug",
+			destination: "/ssr",
+			has: [{ type: "query", key: "rewrite-chain-test" }],
+		},
 	],
 	/**
 	 * Defines redirect fixtures exercised by the Pages Router E2E suite.
