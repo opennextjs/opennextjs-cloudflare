@@ -8,6 +8,8 @@ import {
 	OPEN_NEXT_REVALIDATED_HEADER,
 } from "@opennextjs/aws/utils/cacheHeaders.js";
 
+import type { OpenNextCloudflareEnv } from "../cloudflare-context.js";
+
 export type IncrementalCacheEntry<CacheType extends CacheEntryType> = {
 	value: CacheValue<CacheType>;
 	lastModified: number;
@@ -63,7 +65,10 @@ export type PurgeCacheResult =
  * @param tags Cache tags to purge.
  * @returns The purge status and, on failure, a description of the error.
  */
-export async function requestPurgeCacheByTags(env: CloudflareEnv, tags: string[]): Promise<PurgeCacheResult> {
+export async function requestPurgeCacheByTags(
+	env: OpenNextCloudflareEnv,
+	tags: string[]
+): Promise<PurgeCacheResult> {
 	if (!env.CACHE_PURGE_ZONE_ID || !env.CACHE_PURGE_API_TOKEN) {
 		return {
 			status: "missing-credentials",
@@ -125,7 +130,7 @@ export async function requestPurgeCacheByTags(env: CloudflareEnv, tags: string[]
  * @returns The purge outcome: success, missing credentials, rate limiting, or failure.
  */
 export async function internalPurgeCacheByTags(
-	env: CloudflareEnv,
+	env: OpenNextCloudflareEnv,
 	tags: string[]
 ): Promise<PurgeCacheStatus> {
 	const result = await requestPurgeCacheByTags(env, tags);

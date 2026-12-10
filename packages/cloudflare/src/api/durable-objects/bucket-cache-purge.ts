@@ -1,5 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 
+import type { OpenNextCloudflareEnv } from "../cloudflare-context.js";
 import { internalPurgeCacheByTags } from "../overrides/internal.js";
 
 const DEFAULT_BUFFER_TIME_IN_SECONDS = 5;
@@ -19,7 +20,7 @@ export type CachePurgeAction = "continue" | "retry";
  * @typeParam Batch Opaque unit of work loaded from the subclass's storage schema.
  * @typeParam Result Purge execution result consumed when settling a batch.
  */
-export abstract class BucketCachePurgeBase<Batch, Result> extends DurableObject<CloudflareEnv> {
+export abstract class BucketCachePurgeBase<Batch, Result> extends DurableObject<OpenNextCloudflareEnv> {
 	/**
 	 * Delay before the first buffered purge batch is processed.
 	 *
@@ -40,7 +41,7 @@ export abstract class BucketCachePurgeBase<Batch, Result> extends DurableObject<
 	 * @param state Durable Object state and storage access.
 	 * @param env Cloudflare environment containing cache purge configuration.
 	 */
-	constructor(state: DurableObjectState, env: CloudflareEnv) {
+	constructor(state: DurableObjectState, env: OpenNextCloudflareEnv) {
 		super(state, env);
 		this.bufferTimeInSeconds = env.NEXT_CACHE_DO_PURGE_BUFFER_TIME_IN_SECONDS
 			? parseInt(env.NEXT_CACHE_DO_PURGE_BUFFER_TIME_IN_SECONDS)

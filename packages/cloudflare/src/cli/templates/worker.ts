@@ -1,3 +1,4 @@
+import type { OpenNextCloudflareEnv } from "../../api/cloudflare-context.js";
 //@ts-expect-error: Will be resolved by wrangler build
 import { handleCdnCgiImageRequest, handleImageRequest, isCdnCgiImageRequest } from "./cloudflare/images.js";
 //@ts-expect-error: Will be resolved by wrangler build
@@ -50,4 +51,4 @@ export default {
 			return handler(reqOrResp, env, ctx, request.signal);
 		});
 	},
-} satisfies ExportedHandler<CloudflareEnv>;
+} satisfies ExportedHandler<OpenNextCloudflareEnv>;

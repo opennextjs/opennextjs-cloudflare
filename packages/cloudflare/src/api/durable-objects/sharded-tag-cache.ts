@@ -1,5 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 
+import type { OpenNextCloudflareEnv } from "../cloudflare-context.js";
 import { debugCache } from "../overrides/internal.js";
 
 export type TagData = {
@@ -11,10 +12,10 @@ export type TagData = {
 	expire: number | null;
 };
 
-export class DOShardedTagCache extends DurableObject<CloudflareEnv> {
+export class DOShardedTagCache extends DurableObject<OpenNextCloudflareEnv> {
 	sql: SqlStorage;
 
-	constructor(state: DurableObjectState, env: CloudflareEnv) {
+	constructor(state: DurableObjectState, env: OpenNextCloudflareEnv) {
 		super(state, env);
 		this.sql = state.storage.sql;
 		state.blockConcurrencyWhile(async () => {

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
+import type { OpenNextCloudflareEnv } from "../cloudflare-context.js";
 import * as internal from "../overrides/internal.js";
 import { BucketCachePurge, BucketCachePurgeBase, type CachePurgeAction } from "./bucket-cache-purge.js";
 
@@ -7,13 +8,13 @@ vi.mock("cloudflare:workers", () => ({
 	DurableObject: class {
 		constructor(
 			public ctx: DurableObjectState,
-			public env: CloudflareEnv
+			public env: OpenNextCloudflareEnv
 		) {}
 	},
 }));
 
 const createCachePurge = <T>(
-	CachePurge: new (state: DurableObjectState, env: CloudflareEnv) => T,
+	CachePurge: new (state: DurableObjectState, env: OpenNextCloudflareEnv) => T,
 	options: { runConstructorInitialization?: boolean } = {}
 ): T => {
 	const { runConstructorInitialization = true } = options;
