@@ -455,6 +455,24 @@ describe("DOQueueHandler", () => {
 		});
 	});
 
+	describe("postponed (PPR) revalidation", () => {
+		it.each([
+			{ name: "with", headers: { "x-nextjs-postponed": "1", "x-opennext-revalidated": "1" }, success: true },
+			{ name: "without", headers: { "x-nextjs-postponed": "1" }, success: false },
+		])(
+			"should record a success only for a postponed response $name x-opennext-revalidated",
+			async ({ headers, success }) => {
+				const queue = await createDurableObjectQueue({ fetchDuration: 10, headers: new Headers(headers) });
+				const lastModified = Date.now() - 5_000;
+				await queue.revalidate(createMessage("id", lastModified));
+				await queue.ongoingRevalidations.get("id");
+
+				expect(queue.routeInFailedState.size).toBe(0);
+				expect(queue.checkSyncTable(createMessage("older", lastModified))).toBe(success);
+			}
+		);
+	});
+
 	describe("addAlarm", () => {
 		it("should not add an alarm if there are no failed states", async () => {
 			const queue = await createDurableObjectQueue({ fetchDuration: 10 });

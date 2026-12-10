@@ -1,5 +1,6 @@
 import { debug, error, warn } from "@opennextjs/aws/adapters/logger.js";
 import type { QueueMessage } from "@opennextjs/aws/types/overrides.js";
+import { ISR_HEADER, PRERENDER_REVALIDATE_HEADER } from "@opennextjs/aws/utils/cacheHeaders.js";
 import {
 	FatalError,
 	IgnorableError,
@@ -7,6 +8,8 @@ import {
 	RecoverableError,
 } from "@opennextjs/aws/utils/error.js";
 import { DurableObject } from "cloudflare:workers";
+
+import { isRevalidatedResponse } from "../overrides/internal.js";
 
 /** Default maximum number of revalidations running at the same time. */
 const DEFAULT_MAX_REVALIDATION = 5;
@@ -221,9 +224,9 @@ export class DOQueueHandler extends DurableObject<CloudflareEnv> {
 	 * at build time in `x-prerender-revalidate`. The request is aborted after `revalidationTimeout`.
 	 *
 	 * The outcome depends on the response:
-	 * - `200` with `x-nextjs-cache: REVALIDATED`: success, the start time is stored in the sync table and
+	 * - `200` accepted by `isRevalidatedResponse`: success, the start time is stored in the sync table and
 	 *   the route is removed from the failed state;
-	 * - `200` without it: logged as a `FatalError`, the route is removed from the failed state;
+	 * - any other `200`: logged as a `FatalError`, the route is removed from the failed state;
 	 * - `404`: logged as an `IgnorableError`, the route is removed from the failed state;
 	 * - `500`: logged as an `IgnorableError`, the route is added to the failed state;
 	 * - any other status: logged as a `RecoverableError`, the route is added to the failed state.
@@ -251,13 +254,13 @@ export class DOQueueHandler extends DurableObject<CloudflareEnv> {
 				method: "HEAD",
 				headers: {
 					// This is defined during build
-					"x-prerender-revalidate": process.env.__NEXT_PREVIEW_MODE_ID!,
-					"x-isr": "1",
+					[PRERENDER_REVALIDATE_HEADER]: process.env.__NEXT_PREVIEW_MODE_ID!,
+					[ISR_HEADER]: "1",
 				},
 				signal: AbortSignal.timeout(this.revalidationTimeout),
 			});
 			// Now we need to handle errors from the fetch
-			if (response.status === 200 && response.headers.get("x-nextjs-cache") !== "REVALIDATED") {
+			if (response.status === 200 && !isRevalidatedResponse(response)) {
 				this.removeFromFailedState(msg.MessageDeduplicationId);
 				throw new FatalError(
 					`The revalidation for ${routeKey} cannot be done. This error should never happen.`
