@@ -1,5 +1,6 @@
 import { debug, error, warn } from "@opennextjs/aws/adapters/logger.js";
 import type { QueueMessage } from "@opennextjs/aws/types/overrides.js";
+import { ISR_HEADER, PRERENDER_REVALIDATE_HEADER } from "@opennextjs/aws/utils/cacheHeaders.js";
 import {
 	FatalError,
 	IgnorableError,
@@ -9,6 +10,7 @@ import {
 import { DurableObject } from "cloudflare:workers";
 
 import type { OpenNextCloudflareEnv } from "../cloudflare-context.js";
+import { isRevalidatedResponse } from "../overrides/internal.js";
 
 /** Default maximum number of revalidations running at the same time. */
 const DEFAULT_MAX_REVALIDATION = 5;
@@ -195,30 +197,19 @@ export class DOQueueHandler extends DurableObject<OpenNextCloudflareEnv> {
 	/**
 	 * Retries the failed revalidations when the alarm fires.
 	 *
-	 * Retries, one after the other, every failed revalidation that is due, plus the earliest one that is
-	 * not due yet. A retry that fails again is added back to the failed state, which sets a new alarm.
-	 * An alarm is then set for the failed revalidations that were not retried.
+	 * Retries, one after the other, every failed revalidation that is due. A retry that fails again is
+	 * added back to the failed state, which sets a new alarm if needed. An alarm is then scheduled
+	 * if needed for the failed revalidations that were not retried.
 	 *
-	 * @returns A promise that resolves when all the retries are done and the next alarm is set.
-	 * @throws When a retry rejects (see `executeRevalidation`), or when setting the alarm fails.
+	 * @returns A promise that resolves when all the retries are done and the next alarm is set if needed.
+	 * @throws When a retry rejects (see `executeRevalidation`), or when reading or setting the alarm fails.
 	 */
 	override async alarm() {
 		const currentDateTime = Date.now();
 		// The events that are due
-		const expiredEvents: FailedState[] = [];
-		// The earliest event that is not due yet
-		let nextEventToRetry: FailedState | undefined;
-		for (const event of this.routeInFailedState.values()) {
-			if (event.nextAlarmMs <= currentDateTime) {
-				expiredEvents.push(event);
-			} else if (!nextEventToRetry || event.nextAlarmMs < nextEventToRetry.nextAlarmMs) {
-				nextEventToRetry = event;
-			}
-		}
-		if (nextEventToRetry) {
-			debug(`Retrying revalidation for ${getRouteKey(nextEventToRetry.msg)}`);
-			await this.executeRevalidation(nextEventToRetry.msg);
-		}
+		const expiredEvents = Array.from(this.routeInFailedState.values()).filter(
+			({ nextAlarmMs }) => nextAlarmMs <= currentDateTime
+		);
 		for (const event of expiredEvents) {
 			debug(`Retrying revalidation for ${getRouteKey(event.msg)}`);
 			await this.executeRevalidation(event.msg);
@@ -234,9 +225,9 @@ export class DOQueueHandler extends DurableObject<OpenNextCloudflareEnv> {
 	 * at build time in `x-prerender-revalidate`. The request is aborted after `revalidationTimeout`.
 	 *
 	 * The outcome depends on the response:
-	 * - `200` with `x-nextjs-cache: REVALIDATED`: success, the start time is stored in the sync table and
+	 * - `200` accepted by `isRevalidatedResponse`: success, the start time is stored in the sync table and
 	 *   the route is removed from the failed state;
-	 * - `200` without it: logged as a `FatalError`, the route is removed from the failed state;
+	 * - any other `200`: logged as a `FatalError`, the route is removed from the failed state;
 	 * - `404`: logged as an `IgnorableError`, the route is removed from the failed state;
 	 * - `500`: logged as an `IgnorableError`, the route is added to the failed state;
 	 * - any other status: logged as a `RecoverableError`, the route is added to the failed state.
@@ -264,13 +255,13 @@ export class DOQueueHandler extends DurableObject<OpenNextCloudflareEnv> {
 				method: "HEAD",
 				headers: {
 					// This is defined during build
-					"x-prerender-revalidate": process.env.__NEXT_PREVIEW_MODE_ID!,
-					"x-isr": "1",
+					[PRERENDER_REVALIDATE_HEADER]: process.env.__NEXT_PREVIEW_MODE_ID!,
+					[ISR_HEADER]: "1",
 				},
 				signal: AbortSignal.timeout(this.revalidationTimeout),
 			});
 			// Now we need to handle errors from the fetch
-			if (response.status === 200 && response.headers.get("x-nextjs-cache") !== "REVALIDATED") {
+			if (response.status === 200 && !isRevalidatedResponse(response)) {
 				this.removeFromFailedState(msg.MessageDeduplicationId);
 				throw new FatalError(
 					`The revalidation for ${routeKey} cannot be done. This error should never happen.`
@@ -324,7 +315,7 @@ export class DOQueueHandler extends DurableObject<OpenNextCloudflareEnv> {
 	}
 
 	/**
-	 * Adds a route to the failed state, or updates its entry, and sets an alarm to retry it.
+	 * Adds a route to the failed state, or updates its entry, and makes sure an alarm retries it.
 	 *
 	 * The first retry is scheduled 2 seconds later. The next ones are scheduled
 	 * `2 ** (retryCount + 1) * revalidationRetryInterval` later, where `retryCount` is the number of
@@ -334,8 +325,8 @@ export class DOQueueHandler extends DurableObject<OpenNextCloudflareEnv> {
 	 * The entry is persisted to the `failed_state` table unless SQLite is disabled.
 	 *
 	 * @param msg Message of the failed revalidation.
-	 * @returns A promise that resolves when the failed state is updated and the alarm is set.
-	 * @throws When the SQL write or setting the alarm fails.
+	 * @returns A promise that resolves when the failed state is updated and the alarm is set if needed.
+	 * @throws When the SQL write, or reading or setting the alarm fails.
 	 */
 	protected async addToFailedState(msg: QueueMessage) {
 		debug(`Adding ${getRouteKey(msg)} to the failed state`);
@@ -395,24 +386,25 @@ export class DOQueueHandler extends DurableObject<OpenNextCloudflareEnv> {
 	/**
 	 * Sets an alarm for the earliest failed revalidation.
 	 *
-	 * Does nothing when an alarm is already set or when no revalidation is in the failed state.
-	 * When the earliest retry time is in the past, the alarm is set `revalidationRetryInterval` from now.
+	 * Does nothing when no revalidation is in the failed state or when the existing alarm fires at or
+	 * before that time. An alarm in the past fires right away, so an overdue revalidation (e.g. one that
+	 * became due while the alarm was retrying others) is retried by the next alarm without waiting.
 	 *
-	 * @returns A promise that resolves when the alarm is set.
+	 * @returns A promise that resolves when the alarm is checked and set if needed.
 	 * @throws When reading or setting the alarm fails.
 	 */
 	protected async addAlarm() {
-		const existingAlarm = await this.ctx.storage.getAlarm({ allowConcurrency: false });
-		if (existingAlarm) return;
 		if (this.routeInFailedState.size === 0) return;
 
-		let nextAlarmToSetup = Math.min(
-			...Array.from(this.routeInFailedState.values()).map(({ nextAlarmMs }) => nextAlarmMs)
+		// An existing alarm in the past is about to run and is kept: `getAlarm()` returns its time when
+		// called from the constructor on the wakeup for that alarm, or while the platform retries a failed
+		// `alarm()`.
+		const existingAlarm = await this.ctx.storage.getAlarm({ allowConcurrency: false });
+		const nextAlarmToSetup = Math.min(
+			...Array.from(this.routeInFailedState.values(), ({ nextAlarmMs }) => nextAlarmMs)
 		);
-		if (nextAlarmToSetup < Date.now()) {
-			// We don't want to set an alarm in the past
-			nextAlarmToSetup = Date.now() + this.revalidationRetryInterval;
-		}
+		if (existingAlarm !== null && existingAlarm <= nextAlarmToSetup) return;
+
 		await this.ctx.storage.setAlarm(nextAlarmToSetup);
 	}
 
@@ -424,7 +416,7 @@ export class DOQueueHandler extends DurableObject<OpenNextCloudflareEnv> {
 	 * not restored, as their outcome is unknown. Does nothing when SQLite is disabled.
 	 *
 	 * @returns A promise that resolves when the state is restored.
-	 * @throws When a SQL statement fails, a row cannot be parsed, or setting the alarm fails.
+	 * @throws When a SQL statement fails, a row cannot be parsed, or reading or setting the alarm fails.
 	 */
 	protected async initState() {
 		if (this.disableSQLite) return;

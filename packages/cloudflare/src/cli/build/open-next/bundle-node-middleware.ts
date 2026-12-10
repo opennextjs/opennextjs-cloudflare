@@ -42,6 +42,7 @@ import { getShimAliases } from "../bundle-server.js";
 import { patchVercelOgLibrary } from "../patches/ast/patch-vercel-og-library.js";
 import { patchWebpackRuntime } from "../patches/ast/webpack-runtime.js";
 import { patchInstrumentation } from "../patches/plugins/instrumentation.js";
+import { stubNativeAddons } from "../patches/plugins/native-addons.js";
 import { resolvePackages } from "../patches/plugins/resolve-packages.js";
 import { patchTurbopackRuntimeCode, patchTurbopackWasmChunkCode } from "../patches/plugins/turbopack.js";
 import { setWranglerExternal } from "../patches/plugins/wrangler-external.js";
@@ -364,6 +365,8 @@ export async function bundleNodeMiddleware(
 			setCompiledMiddlewarePlugin(compiledMiddleware),
 			// `.wasm` and `.bin` files are bundled by wrangler, not by this build
 			setWranglerExternal(),
+			// workerd can not load native addons
+			stubNativeAddons(),
 			// Must be registered before `openNextEdgePlugins` to handle `require("node:*")` calls
 			nodeBuiltinsPlugin(),
 			// Inline the config manifests

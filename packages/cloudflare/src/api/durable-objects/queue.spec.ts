@@ -157,7 +157,7 @@ const createDurableObjectQueue = async ({
 		}),
 		storage: {
 			setAlarm: vi.fn(),
-			getAlarm: vi.fn(),
+			getAlarm: vi.fn().mockResolvedValue(null),
 			sql,
 		},
 	};
@@ -191,6 +191,22 @@ const createDurableObjectQueue = async ({
 const getStorage = (queue: TestDOQueueHandler): DurableObjectStorage => {
 	// @ts-expect-error - ctx is a protected field
 	return queue.ctx.storage;
+};
+
+/**
+ * Mocks alarm storage so reads return the most recently scheduled alarm.
+ *
+ * @param queue The queue whose alarm storage to mock.
+ * @returns The storage with stateful alarm mocks.
+ */
+const createAlarmStorage = (queue: TestDOQueueHandler): DurableObjectStorage => {
+	const storage = getStorage(queue);
+	let scheduledAlarm: number | null = null;
+	vi.mocked(storage.getAlarm).mockImplementation(async () => scheduledAlarm);
+	vi.mocked(storage.setAlarm).mockImplementation(async (scheduledTime) => {
+		scheduledAlarm = Number(scheduledTime);
+	});
+	return storage;
 };
 
 const mockFetchResponseOnce = (queue: TestDOQueueHandler, response: Response) => {
@@ -440,6 +456,24 @@ describe("DOQueueHandler", () => {
 		});
 	});
 
+	describe("postponed (PPR) revalidation", () => {
+		it.each([
+			{ name: "with", headers: { "x-nextjs-postponed": "1", "x-opennext-revalidated": "1" }, success: true },
+			{ name: "without", headers: { "x-nextjs-postponed": "1" }, success: false },
+		])(
+			"should record a success only for a postponed response $name x-opennext-revalidated",
+			async ({ headers, success }) => {
+				const queue = await createDurableObjectQueue({ fetchDuration: 10, headers: new Headers(headers) });
+				const lastModified = Date.now() - 5_000;
+				await queue.revalidate(createMessage("id", lastModified));
+				await queue.ongoingRevalidations.get("id");
+
+				expect(queue.routeInFailedState.size).toBe(0);
+				expect(queue.checkSyncTable(createMessage("older", lastModified))).toBe(success);
+			}
+		);
+	});
+
 	describe("addAlarm", () => {
 		it("should not add an alarm if there are no failed states", async () => {
 			const queue = await createDurableObjectQueue({ fetchDuration: 10 });
@@ -455,13 +489,47 @@ describe("DOQueueHandler", () => {
 			expect(getStorage(queue).setAlarm).toHaveBeenCalledWith(nextAlarmMs);
 		});
 
-		it("should not add an alarm if there is already an alarm set", async () => {
+		it.each([
+			// e.g. `initState()` called on the wakeup for this alarm, or a pending platform retry
+			{ timing: "a past", delay: -1000 },
+			{ timing: "an earlier", delay: 500 },
+			{ timing: "an equal", delay: 1000 },
+		])("should keep an existing alarm with $timing time", async ({ delay }) => {
 			const queue = await createDurableObjectQueue({ fetchDuration: 10 });
-			queue.routeInFailedState.set("id", { msg: createMessage("id"), retryCount: 0, nextAlarmMs: 1000 });
-			// @ts-expect-error
-			queue.ctx.storage.getAlarm.mockResolvedValueOnce(1000);
+			const nextAlarmMs = Date.now() + 1000;
+			queue.routeInFailedState.set("id", { msg: createMessage("id"), retryCount: 0, nextAlarmMs });
+			const storage = getStorage(queue);
+			vi.mocked(storage.getAlarm).mockResolvedValueOnce(Date.now() + delay);
 			await queue.addAlarm();
-			expect(getStorage(queue).setAlarm).not.toHaveBeenCalled();
+			expect(storage.setAlarm).not.toHaveBeenCalled();
+		});
+
+		it("should move a later alarm to the earliest retry time", async () => {
+			const queue = await createDurableObjectQueue({ fetchDuration: 10 });
+			const storage = getStorage(queue);
+			const existingAlarm = Date.now() + 12_000;
+			const nextAlarmMs = Date.now() + 2_000;
+			queue.routeInFailedState.set("a", {
+				msg: createMessage("a"),
+				retryCount: 2,
+				nextAlarmMs: existingAlarm,
+			});
+			queue.routeInFailedState.set("b", { msg: createMessage("b"), retryCount: 1, nextAlarmMs });
+			vi.mocked(storage.getAlarm).mockResolvedValueOnce(existingAlarm);
+
+			await queue.addAlarm();
+
+			expect(storage.setAlarm).toHaveBeenCalledExactlyOnceWith(nextAlarmMs);
+		});
+
+		it("should set an alarm that fires right away when a retry time is in the past", async () => {
+			const queue = await createDurableObjectQueue({ fetchDuration: 10 });
+			const nextAlarmMs = Date.now() - 1000;
+			queue.routeInFailedState.set("id", { msg: createMessage("id"), retryCount: 1, nextAlarmMs });
+
+			await queue.addAlarm();
+
+			expect(getStorage(queue).setAlarm).toHaveBeenCalledExactlyOnceWith(nextAlarmMs);
 		});
 
 		it("should set the alarm to the lowest nextAlarm", async () => {
@@ -532,7 +600,7 @@ describe("DOQueueHandler", () => {
 			expect(getStorage(queue).setAlarm).not.toHaveBeenCalled();
 		});
 
-		it("should execute revalidations for the next event to retry", async () => {
+		it("should execute the next revalidation at its retry time", async () => {
 			const queue = await createDurableObjectQueue({ fetchDuration: 10 });
 			queue.routeInFailedState.set("id", {
 				msg: createMessage("id"),
@@ -544,13 +612,14 @@ describe("DOQueueHandler", () => {
 				retryCount: 0,
 				nextAlarmMs: Date.now() + 500,
 			});
+			vi.setSystemTime(Date.now() + 500);
 			await queue.alarm();
 			expect(queue.routeInFailedState.size).toBe(1);
 			expect(queue.service.fetch).toHaveBeenCalledTimes(1);
 			expect(queue.routeInFailedState.has("id2")).toBe(false);
 		});
 
-		it("should execute revalidations for the next event to retry and expired events", async () => {
+		it("should execute revalidations for events that are due", async () => {
 			const queue = await createDurableObjectQueue({ fetchDuration: 10 });
 			queue.routeInFailedState.set("id", {
 				msg: createMessage("id"),
@@ -562,6 +631,7 @@ describe("DOQueueHandler", () => {
 				retryCount: 0,
 				nextAlarmMs: Date.now() - 1000,
 			});
+			vi.setSystemTime(Date.now() + 1000);
 			await queue.alarm();
 			expect(queue.routeInFailedState.size).toBe(0);
 			expect(queue.service.fetch).toHaveBeenCalledTimes(2);
@@ -581,18 +651,70 @@ describe("DOQueueHandler", () => {
 				nextAlarmMs: Date.now() + 500,
 			});
 			queue.routeInFailedState.set("id3", { msg: createMessage("id3"), retryCount: 0, nextAlarmMs });
+			vi.setSystemTime(Date.now() + 500);
 			await queue.alarm();
 			expect(queue.service.fetch).toHaveBeenCalledTimes(2);
 			expect([...queue.routeInFailedState.keys()]).toEqual(["id3"]);
 			expect(getStorage(queue).setAlarm).toHaveBeenCalledWith(nextAlarmMs);
 		});
 
+		it("should reschedule an early wakeup without attempting a retry", async () => {
+			const queue = await createDurableObjectQueue({ fetchDuration: 10 });
+			const laterRetryTime = Date.now() + 12_000;
+			const earlierRetryTime = Date.now() + 2_000;
+			queue.routeInFailedState.set("a", {
+				msg: createMessage("a"),
+				retryCount: 2,
+				nextAlarmMs: laterRetryTime,
+			});
+			queue.routeInFailedState.set("b", {
+				msg: createMessage("b"),
+				retryCount: 1,
+				nextAlarmMs: earlierRetryTime,
+			});
+
+			await queue.alarm();
+
+			expect(queue.service.fetch).not.toHaveBeenCalled();
+			expect(queue.routeInFailedState.get("a")).toMatchObject({ retryCount: 2, nextAlarmMs: laterRetryTime });
+			expect(queue.routeInFailedState.get("b")).toMatchObject({
+				retryCount: 1,
+				nextAlarmMs: earlierRetryTime,
+			});
+			expect(getStorage(queue).setAlarm).toHaveBeenCalledExactlyOnceWith(earlierRetryTime);
+		});
+
+		it("should not delay a route that becomes due while another route is retried", async () => {
+			const queue = await createDurableObjectQueue({ fetchDuration: 10 });
+			const storage = createAlarmStorage(queue);
+			const dueDuringRetry = Date.now() + 500;
+			queue.routeInFailedState.set("a", { msg: createMessage("a"), retryCount: 1, nextAlarmMs: Date.now() });
+			queue.routeInFailedState.set("b", {
+				msg: createMessage("b"),
+				retryCount: 1,
+				nextAlarmMs: dueDuringRetry,
+			});
+			queue.routeInFailedState.set("c", {
+				msg: createMessage("c"),
+				retryCount: 1,
+				nextAlarmMs: Date.now() + 5_000,
+			});
+			vi.mocked(queue.service.fetch).mockImplementationOnce(async () => {
+				vi.setSystemTime(Date.now() + 700);
+				return new Response(null, { headers: { "x-nextjs-cache": "REVALIDATED" } });
+			});
+
+			await queue.alarm();
+
+			expect(queue.service.fetch).toHaveBeenCalledTimes(1);
+			expect([...queue.routeInFailedState.keys()]).toEqual(["b", "c"]);
+			// In the past: the next alarm fires right away and retries `b`
+			expect(storage.setAlarm).toHaveBeenCalledExactlyOnceWith(dueDuringRetry);
+		});
+
 		it("should not set a second alarm when a retry fails again and sets one", async () => {
 			const queue = await createDurableObjectQueue({ fetchDuration: 10, statusCode: 500 });
-			const storage = getStorage(queue);
-			vi.mocked(storage.setAlarm).mockImplementation(async (scheduledTime) => {
-				vi.mocked(storage.getAlarm).mockResolvedValue(Number(scheduledTime));
-			});
+			const storage = createAlarmStorage(queue);
 			queue.routeInFailedState.set("id", {
 				msg: createMessage("id"),
 				retryCount: 1,
@@ -636,6 +758,7 @@ describe("DOQueueHandler", () => {
 					sql,
 				});
 
+				vi.setSystemTime(queue.routeInFailedState.get("id")!.nextAlarmMs);
 				await queue.alarm();
 
 				const restartedQueue = await createDurableObjectQueue({ fetchDuration: 10, sql });
