@@ -48,7 +48,7 @@ export class MemoryQueue implements Queue {
 			if (response.status !== 200 || response.headers.get("x-nextjs-cache") !== "REVALIDATED") {
 				error(`Revalidation failed for ${url} with status ${response.status}`);
 			}
-			debugCache(`Revalidation successful for ${url}`);
+			debugCache("MemoryQueue", `Revalidation successful for ${url}`);
 		} catch (e) {
 			error(e);
 		} finally {
