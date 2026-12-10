@@ -1,5 +1,6 @@
 import { error } from "@opennextjs/aws/adapters/logger.js";
 import type { Queue, QueueMessage } from "@opennextjs/aws/types/overrides.js";
+import { ISR_HEADER, PRERENDER_REVALIDATE_HEADER } from "@opennextjs/aws/utils/cacheHeaders.js";
 import { IgnorableError } from "@opennextjs/aws/utils/error.js";
 
 import { getCloudflareContext } from "../../cloudflare-context.js";
@@ -37,8 +38,8 @@ export class MemoryQueue implements Queue {
 			response = await service.fetch(`${protocol}://${host}${url}`, {
 				method: "HEAD",
 				headers: {
-					"x-prerender-revalidate": process.env.NEXT_PREVIEW_MODE_ID!,
-					"x-isr": "1",
+					[PRERENDER_REVALIDATE_HEADER]: process.env.NEXT_PREVIEW_MODE_ID!,
+					[ISR_HEADER]: "1",
 				},
 				// We want to timeout the revalidation to avoid hanging the queue
 				signal: AbortSignal.timeout(this.opts.revalidationTimeoutMs),

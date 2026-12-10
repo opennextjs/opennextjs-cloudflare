@@ -456,31 +456,21 @@ describe("DOQueueHandler", () => {
 	});
 
 	describe("postponed (PPR) revalidation", () => {
-		const postponedHeaders = (revalidated: boolean) =>
-			new Headers([
-				["x-nextjs-postponed", "1"],
-				...(revalidated ? [["x-opennext-revalidated", "1"] as [string, string]] : []),
-			]);
+		it.each([
+			{ name: "with", headers: { "x-nextjs-postponed": "1", "x-opennext-revalidated": "1" }, success: true },
+			{ name: "without", headers: { "x-nextjs-postponed": "1" }, success: false },
+		])(
+			"should record a success only for a postponed response $name x-opennext-revalidated",
+			async ({ headers, success }) => {
+				const queue = await createDurableObjectQueue({ fetchDuration: 10, headers: new Headers(headers) });
+				const lastModified = Date.now() - 5_000;
+				await queue.revalidate(createMessage("id", lastModified));
+				await queue.ongoingRevalidations.get("id");
 
-		it("should record a postponed response with x-opennext-revalidated as a success", async () => {
-			const queue = await createDurableObjectQueue({ fetchDuration: 10, headers: postponedHeaders(true) });
-			const lastModified = Date.now() - 5_000;
-			await queue.revalidate(createMessage("id", lastModified));
-			await queue.ongoingRevalidations.get("id");
-
-			expect(queue.routeInFailedState.size).toBe(0);
-			expect(queue.checkSyncTable(createMessage("older", lastModified))).toBe(true);
-		});
-
-		it("should not record a postponed response without x-opennext-revalidated as a success", async () => {
-			const queue = await createDurableObjectQueue({ fetchDuration: 10, headers: postponedHeaders(false) });
-			const lastModified = Date.now() - 5_000;
-			await queue.revalidate(createMessage("id", lastModified));
-			await queue.ongoingRevalidations.get("id");
-
-			expect(queue.routeInFailedState.size).toBe(0);
-			expect(queue.checkSyncTable(createMessage("older", lastModified))).toBe(false);
-		});
+				expect(queue.routeInFailedState.size).toBe(0);
+				expect(queue.checkSyncTable(createMessage("older", lastModified))).toBe(success);
+			}
+		);
 	});
 
 	describe("addAlarm", () => {

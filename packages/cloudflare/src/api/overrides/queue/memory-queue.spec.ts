@@ -102,7 +102,7 @@ describe("MemoryQueue", () => {
 			false,
 		],
 		["a postponed response without x-opennext-revalidated", { "x-nextjs-postponed": "1" }, true],
-	])("should log an error for %s: %s", async (_, headers, logsError) => {
+	])("should log an error only on failure: %s", async (_, headers, logsError) => {
 		vi.mocked(error).mockClear();
 		mockServiceWorkerFetch.mockResolvedValueOnce(new Response(null, { headers }));
 		await cache.send({
@@ -110,6 +110,6 @@ describe("MemoryQueue", () => {
 			MessageGroupId: generateMessageGroupId("/ppr"),
 			MessageDeduplicationId: "/ppr",
 		});
-		expect(vi.mocked(error).mock.calls.length > 0).toBe(logsError);
+		expect(error).toHaveBeenCalledTimes(logsError ? 1 : 0);
 	});
 });

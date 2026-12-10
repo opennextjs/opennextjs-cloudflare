@@ -2,6 +2,6 @@
 "@opennextjs/cloudflare": patch
 ---
 
-fix: count a postponed (PPR) revalidation as a success in the Durable Object and memory queues
+fix: count the revalidation of a PPR page as a success in the Durable Object and memory queues
 
-A revalidation of a route with a postponed part returns `x-nextjs-postponed: 1` without `x-nextjs-cache`. The queues now count it as a success when the server also set `x-opennext-revalidated: 1`, which `@opennextjs/aws` sets from the release after 4.2.2. Until the adapter depends on that release, these responses keep failing as before.
+Revalidating a stale page that uses Partial Prerendering (PPR) was reported as a failure: the Durable Object queue logged "The revalidation for ... cannot be done. This error should never happen." and revalidated the page again on the next request, and the memory queue logged "Revalidation failed for ...". These revalidations are now counted as successful.

@@ -2,6 +2,11 @@ import { createHash } from "node:crypto";
 
 import { error } from "@opennextjs/aws/adapters/logger.js";
 import type { CacheEntryType, CacheValue } from "@opennextjs/aws/types/overrides.js";
+import {
+	NEXT_POSTPONED_HEADER,
+	NEXTJS_CACHE_HEADER,
+	OPEN_NEXT_REVALIDATED_HEADER,
+} from "@opennextjs/aws/utils/cacheHeaders.js";
 
 export type IncrementalCacheEntry<CacheType extends CacheEntryType> = {
 	value: CacheValue<CacheType>;
@@ -136,14 +141,18 @@ export async function internalPurgeCacheByTags(
  * Next.js responds with `x-nextjs-cache: REVALIDATED`, except for a route with a postponed (PPR) part:
  * there `x-nextjs-cache` is omitted and `x-nextjs-postponed: 1` is set instead. A postponed response
  * only counts when OpenNext also set `x-opennext-revalidated: 1`, i.e. when the server accepted the
- * preview mode id and handled the request as a revalidation (`@opennextjs/aws` > 4.2.2).
+ * preview mode id and handled the request as a revalidation.
+ *
+ * Same rule as `isRevalidationSuccess` in `@opennextjs/aws/adapters/revalidate.js`, which cannot be
+ * imported here: that module reads the prerender manifest from the file system when it is loaded.
  *
  * @param response The response to the revalidation request.
  * @returns Whether the route was revalidated.
  */
-export function isRevalidatedResponse(response: Response): boolean {
-	const { headers } = response;
-	const cacheHeader = headers.get("x-nextjs-cache");
-	const isPostponed = cacheHeader === null && headers.get("x-nextjs-postponed") === "1";
-	return cacheHeader === "REVALIDATED" || (isPostponed && headers.get("x-opennext-revalidated") === "1");
+export function isRevalidatedResponse({ headers }: Response): boolean {
+	const cacheHeader = headers.get(NEXTJS_CACHE_HEADER);
+	if (cacheHeader !== null) {
+		return cacheHeader === "REVALIDATED";
+	}
+	return headers.get(NEXT_POSTPONED_HEADER) === "1" && headers.get(OPEN_NEXT_REVALIDATED_HEADER) === "1";
 }
