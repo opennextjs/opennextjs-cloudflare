@@ -3,7 +3,7 @@ import type { Queue, QueueMessage } from "@opennextjs/aws/types/overrides.js";
 import { IgnorableError } from "@opennextjs/aws/utils/error.js";
 
 import { getCloudflareContext } from "../../cloudflare-context.js";
-import { debugCache } from "../internal.js";
+import { debugCache, isRevalidatedResponse } from "../internal.js";
 
 export const DEFAULT_REVALIDATION_TIMEOUT_MS = 10_000;
 
@@ -45,10 +45,11 @@ export class MemoryQueue implements Queue {
 			});
 
 			// Here we want at least to log when the revalidation was not successful
-			if (response.status !== 200 || response.headers.get("x-nextjs-cache") !== "REVALIDATED") {
+			if (response.status !== 200 || !isRevalidatedResponse(response)) {
 				error(`Revalidation failed for ${url} with status ${response.status}`);
+			} else {
+				debugCache("MemoryQueue", `Revalidation successful for ${url}`);
 			}
-			debugCache("MemoryQueue", `Revalidation successful for ${url}`);
 		} catch (e) {
 			error(e);
 		} finally {

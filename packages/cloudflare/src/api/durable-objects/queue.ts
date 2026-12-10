@@ -8,6 +8,8 @@ import {
 } from "@opennextjs/aws/utils/error.js";
 import { DurableObject } from "cloudflare:workers";
 
+import { isRevalidatedResponse } from "../overrides/internal.js";
+
 /** Default maximum number of revalidations running at the same time. */
 const DEFAULT_MAX_REVALIDATION = 5;
 /** Default time in milliseconds after which a revalidation request is aborted. */
@@ -221,8 +223,9 @@ export class DOQueueHandler extends DurableObject<CloudflareEnv> {
 	 * at build time in `x-prerender-revalidate`. The request is aborted after `revalidationTimeout`.
 	 *
 	 * The outcome depends on the response:
-	 * - `200` with `x-nextjs-cache: REVALIDATED`: success, the start time is stored in the sync table and
-	 *   the route is removed from the failed state;
+	 * - `200` with `x-nextjs-cache: REVALIDATED`, or a postponed (PPR) response with
+	 *   `x-opennext-revalidated: 1` (see `isRevalidatedResponse`): success, the start time is stored in the
+	 *   sync table and the route is removed from the failed state;
 	 * - `200` without it: logged as a `FatalError`, the route is removed from the failed state;
 	 * - `404`: logged as an `IgnorableError`, the route is removed from the failed state;
 	 * - `500`: logged as an `IgnorableError`, the route is added to the failed state;
@@ -257,7 +260,7 @@ export class DOQueueHandler extends DurableObject<CloudflareEnv> {
 				signal: AbortSignal.timeout(this.revalidationTimeout),
 			});
 			// Now we need to handle errors from the fetch
-			if (response.status === 200 && response.headers.get("x-nextjs-cache") !== "REVALIDATED") {
+			if (response.status === 200 && !isRevalidatedResponse(response)) {
 				this.removeFromFailedState(msg.MessageDeduplicationId);
 				throw new FatalError(
 					`The revalidation for ${routeKey} cannot be done. This error should never happen.`

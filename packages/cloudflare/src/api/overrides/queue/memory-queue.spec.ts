@@ -1,9 +1,14 @@
+import { error } from "@opennextjs/aws/adapters/logger.js";
 import { generateMessageGroupId } from "@opennextjs/aws/core/routing/queue.js";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import cache, { DEFAULT_REVALIDATION_TIMEOUT_MS } from "./memory-queue.js";
 
 const mockServiceWorkerFetch = vi.fn();
+vi.mock("@opennextjs/aws/adapters/logger.js", () => ({
+	error: vi.fn(),
+}));
+
 vi.mock("../../cloudflare-context", () => ({
 	getCloudflareContext: () => ({
 		env: { WORKER_SELF_REFERENCE: { fetch: mockServiceWorkerFetch } },
@@ -87,5 +92,24 @@ describe("MemoryQueue", () => {
 		vi.advanceTimersByTime(1);
 		await Promise.all(requests);
 		expect(mockServiceWorkerFetch).toHaveBeenCalledTimes(1);
+	});
+
+	it.each<[string, Record<string, string>, boolean]>([
+		["x-nextjs-cache: REVALIDATED", { "x-nextjs-cache": "REVALIDATED" }, false],
+		[
+			"a postponed response with x-opennext-revalidated",
+			{ "x-nextjs-postponed": "1", "x-opennext-revalidated": "1" },
+			false,
+		],
+		["a postponed response without x-opennext-revalidated", { "x-nextjs-postponed": "1" }, true],
+	])("should log an error for %s: %s", async (_, headers, logsError) => {
+		vi.mocked(error).mockClear();
+		mockServiceWorkerFetch.mockResolvedValueOnce(new Response(null, { headers }));
+		await cache.send({
+			MessageBody: generateMessageBody({ host: "test.local", url: "/ppr" }),
+			MessageGroupId: generateMessageGroupId("/ppr"),
+			MessageDeduplicationId: "/ppr",
+		});
+		expect(vi.mocked(error).mock.calls.length > 0).toBe(logsError);
 	});
 });

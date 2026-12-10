@@ -455,6 +455,34 @@ describe("DOQueueHandler", () => {
 		});
 	});
 
+	describe("postponed (PPR) revalidation", () => {
+		const postponedHeaders = (revalidated: boolean) =>
+			new Headers([
+				["x-nextjs-postponed", "1"],
+				...(revalidated ? [["x-opennext-revalidated", "1"] as [string, string]] : []),
+			]);
+
+		it("should record a postponed response with x-opennext-revalidated as a success", async () => {
+			const queue = await createDurableObjectQueue({ fetchDuration: 10, headers: postponedHeaders(true) });
+			const lastModified = Date.now() - 5_000;
+			await queue.revalidate(createMessage("id", lastModified));
+			await queue.ongoingRevalidations.get("id");
+
+			expect(queue.routeInFailedState.size).toBe(0);
+			expect(queue.checkSyncTable(createMessage("older", lastModified))).toBe(true);
+		});
+
+		it("should not record a postponed response without x-opennext-revalidated as a success", async () => {
+			const queue = await createDurableObjectQueue({ fetchDuration: 10, headers: postponedHeaders(false) });
+			const lastModified = Date.now() - 5_000;
+			await queue.revalidate(createMessage("id", lastModified));
+			await queue.ongoingRevalidations.get("id");
+
+			expect(queue.routeInFailedState.size).toBe(0);
+			expect(queue.checkSyncTable(createMessage("older", lastModified))).toBe(false);
+		});
+	});
+
 	describe("addAlarm", () => {
 		it("should not add an alarm if there are no failed states", async () => {
 			const queue = await createDurableObjectQueue({ fetchDuration: 10 });

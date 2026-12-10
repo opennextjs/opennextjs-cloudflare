@@ -129,3 +129,21 @@ export async function internalPurgeCacheByTags(
 	}
 	return result.status;
 }
+
+/**
+ * Checks whether the response to a revalidation `HEAD` request means that the route was revalidated.
+ *
+ * Next.js responds with `x-nextjs-cache: REVALIDATED`, except for a route with a postponed (PPR) part:
+ * there `x-nextjs-cache` is omitted and `x-nextjs-postponed: 1` is set instead. A postponed response
+ * only counts when OpenNext also set `x-opennext-revalidated: 1`, i.e. when the server accepted the
+ * preview mode id and handled the request as a revalidation (`@opennextjs/aws` > 4.2.2).
+ *
+ * @param response The response to the revalidation request.
+ * @returns Whether the route was revalidated.
+ */
+export function isRevalidatedResponse(response: Response): boolean {
+	const { headers } = response;
+	const cacheHeader = headers.get("x-nextjs-cache");
+	const isPostponed = cacheHeader === null && headers.get("x-nextjs-postponed") === "1";
+	return cacheHeader === "REVALIDATED" || (isPostponed && headers.get("x-opennext-revalidated") === "1");
+}
