@@ -48,7 +48,7 @@ export function maybeGetSkewProtectionResponse(request: Request): Promise<Respon
 			? JSON.parse(process.env[DEPLOYMENT_MAPPING_ENV_NAME])
 			: {};
 
-		if (!(requestDeploymentId in deploymentMapping)) {
+		if (!Object.hasOwn(deploymentMapping, requestDeploymentId)) {
 			// Unknown deployment id, serve the current version
 			return undefined;
 		}
@@ -60,7 +60,8 @@ export function maybeGetSkewProtectionResponse(request: Request): Promise<Respon
 		}
 
 		const versionDomain = version.split("-")[0];
-		const hostname = `${versionDomain}-${process.env.CF_WORKER_NAME}.${process.env.CF_PREVIEW_DOMAIN}.workers.dev`;
+		const previewDomain = process.env.CF_PREVIEW_DOMAIN?.replace(/\.workers\.dev$/, "");
+		const hostname = `${versionDomain}-${process.env.CF_WORKER_NAME}.${previewDomain}.workers.dev`;
 		url.hostname = hostname;
 		const requestToOlderDeployment = new Request(url!, request);
 

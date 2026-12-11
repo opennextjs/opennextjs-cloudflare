@@ -7,12 +7,20 @@ import { getCrossPlatformPathRegex } from "@opennextjs/aws/utils/regex.js";
 
 import { normalizePath } from "../../../utils/normalize-path.js";
 
+/**
+ * Replace the dynamic chunk `require`s of the Turbopack runtime with a call to the generated
+ * `requireInlinedChunk` (see {@link inlineChunksFn}).
+ *
+ * The generated function must not be named `requireChunk`: Next.js 16.5 declares a
+ * `requireChunk(chunkPath, sourceModuleId)` in the runtime, which also installs the module
+ * factories of the chunk. A second declaration with the same name would shadow it.
+ */
 const inlineChunksRule = `
 rule:
   kind: call_expression
   pattern: require(resolved)
 fix:
-  requireChunk(chunkPath)
+  requireInlinedChunk(chunkPath)
 `;
 
 /**
@@ -65,25 +73,32 @@ fix: |-
  *
  * The emitted code is minified, so the rule matches on the shape of the helper rather than on its
  * name: an async function taking the chunk path as its only parameter and returning the result of
- * `WebAssembly.compileStreaming(...)`.
+ * `WebAssembly.compileStreaming(...)`. Only the body is replaced because Next.js 16.3 and 16.4 emit
+ * a function declaration while Next.js 16.5 emits an anonymous function expression.
  *
  * See https://github.com/opennextjs/opennextjs-cloudflare/issues/1342
  */
 export const replaceCompileModuleRule = `
 rule:
-  all:
-    - pattern:
-        context: async function $NAME($PATH) { $$$BODY }
-        selector: function_declaration
-    - has:
-        field: body
-        has:
-          kind: return_statement
-          has:
-            pattern: WebAssembly.compileStreaming($$$)
-            stopBy: end
+  kind: statement_block
+  inside:
+    field: body
+    any:
+      - kind: function_declaration
+      - kind: function_expression
+    regex: ^async
+    has:
+      field: parameters
+      pattern:
+        context: function f($PATH) {}
+        selector: formal_parameters
+  has:
+    kind: return_statement
+    has:
+      pattern: WebAssembly.compileStreaming($$$)
+      stopBy: end
 fix: |-
-  async function $NAME($PATH) {
+  {
     return loadWasmChunk($PATH);
   }
 `;
@@ -95,29 +110,57 @@ fix: |-
  * `WebAssembly.instantiateStreaming` is not supported by workerd either, so the chunk is loaded
  * with the generated `loadWasmChunk` and instantiated with the synchronous `WebAssembly.instantiate`.
  *
- * The rule matches an async function taking the chunk path and the imports as parameters, and
- * declaring a variable from the result of `WebAssembly.instantiateStreaming(...)`.
+ * The rule matches the body of an async function taking the chunk path and the imports as parameters,
+ * and declaring a variable from the result of `WebAssembly.instantiateStreaming(...)`.
  */
 export const replaceInstantiateModuleRule = `
 rule:
-  all:
-    - pattern:
-        context: async function $NAME($PATH, $IMPORTS) { $$$BODY }
-        selector: function_declaration
-    - has:
-        field: body
-        has:
-          kind: lexical_declaration
-          has:
-            pattern: WebAssembly.instantiateStreaming($$$)
-            stopBy: end
+  kind: statement_block
+  inside:
+    field: body
+    any:
+      - kind: function_declaration
+      - kind: function_expression
+    regex: ^async
+    has:
+      field: parameters
+      pattern:
+        context: function f($PATH, $IMPORTS) {}
+        selector: formal_parameters
+  has:
+    kind: lexical_declaration
+    has:
+      pattern: WebAssembly.instantiateStreaming($$$)
+      stopBy: end
 fix: |-
-  async function $NAME($PATH, $IMPORTS) {
+  {
     const module = await loadWasmChunk($PATH);
     const { exports } = await WebAssembly.instantiate(module, $IMPORTS);
     return exports;
   }
 `;
+
+/**
+ * Extract the module specifier from the target of a dangling Turbopack external symlink.
+ *
+ * Live links are imported by their hashed id (see {@link discoverExternalModuleMappings}). This is
+ * the fallback for links whose target does not exist in `.open-next`: the specifier is taken from the
+ * part of the path after the **last** `node_modules` segment, so that esbuild has a chance to resolve
+ * it from the application tree:
+ * - npm/yarn: `../../node_modules/shiki` -> `shiki`
+ * - pnpm: `../../../../node_modules/.pnpm/pg@8.23.1/node_modules/pg` -> `pg`
+ * - pnpm, scoped: `.../node_modules/.pnpm/@scope+name@1.0.0/node_modules/@scope/name` -> `@scope/name`
+ *
+ * Both `/` and `\` separators are accepted (`readlink` returns the latter on Windows), as well as
+ * absolute targets and a trailing separator.
+ *
+ * @param target The target of the symlink, as returned by `readlink`.
+ * @returns The module specifier, or `undefined` when the target is not inside a `node_modules` folder.
+ */
+export function packageNameFromSymlinkTarget(target: string): string | undefined {
+	// The greedy prefix matches up to the last `node_modules/`.
+	return normalizePath(target).match(/^(?:.*\/)?node_modules\/(.+?)\/?$/)?.[1];
+}
 
 /**
  * Discover Turbopack external module mappings by reading symlinks in .next/node_modules/.
@@ -129,11 +172,22 @@ fix: |-
  * statically analyze those hashed names. This function discovers the mappings so we can
  * generate explicit switch cases for the bundler.
  *
+ * Live links are mapped to their hashed id: the link is copied verbatim into `.open-next` and
+ * resolves there, so esbuild follows it and applies the package `exports` (with the `workerd`
+ * condition) to the exact version Turbopack linked - which is also what Node.js does at runtime.
+ * A bare package name would only resolve for direct dependencies of the app (pnpm keeps
+ * transitive packages in `node_modules/.pnpm/<pkg>@<version>/node_modules/<pkg>`), and a path
+ * into `.pnpm` would bypass `exports` altogether (#1409).
+ *
+ * Dangling links are mapped to the package name extracted from their target, see
+ * {@link packageNameFromSymlinkTarget}.
+ *
  * @param filePath Absolute path to the Turbopack runtime file being patched
  *                 (e.g. `/abs/path/to/.open-next/server-functions/default/.../.next/server/chunks/ssr/[turbopack]_runtime.js`).
  *                 This must be the actual file in `.open-next/` (not `buildOptions.appBuildOutputPath`)
  *                 because the `.next/node_modules/` symlinks are in the traced copy, not the original.
- * @returns A map from hashed identifiers to real package names (e.g. "shiki-43d062b67f27bbdc" -> "shiki").
+ * @returns A map from hashed identifiers to the specifiers to import
+ *          (e.g. "shiki-43d062b67f27bbdc" -> "shiki-43d062b67f27bbdc").
  */
 function discoverExternalModuleMappings(filePath: string): Map<string, string> {
 	// filePath is like: .../.next/server/chunks/ssr/[turbopack]_runtime.js
@@ -151,11 +205,12 @@ function discoverExternalModuleMappings(filePath: string): Map<string, string> {
 		try {
 			if (entry.isSymbolicLink()) {
 				const entryPath = path.join(nodeModulesDir, entry.name);
-				const target = fs.readlinkSync(entryPath);
-				// target is like "../../node_modules/shiki" — extract package name
-				const match = target.match(/node_modules\/(.+)$/);
-				if (match?.[1]) {
-					mappings.set(entry.name, match[1]);
+				// `existsSync` follows the link: it is `false` when the link is dangling.
+				const specifier = fs.existsSync(entryPath)
+					? entry.name
+					: packageNameFromSymlinkTarget(fs.readlinkSync(entryPath));
+				if (specifier) {
+					mappings.set(entry.name, specifier);
 				}
 			}
 		} catch {
@@ -168,7 +223,8 @@ function discoverExternalModuleMappings(filePath: string): Map<string, string> {
 
 /**
  * Build a dynamic inlineExternalImportRule that includes cases for all discovered
- * Turbopack external module hashes, mapping them back to their real package names.
+ * Turbopack external module hashes, mapping them to the specifiers to import
+ * (see {@link discoverExternalModuleMappings}).
  *
  * We use a switch for exact matches (including bare + subpath cases) and a fallback
  * for the default case. Since switch/case can only match exact strings, we enumerate
@@ -279,7 +335,8 @@ function discoverBareExternalImports(tracedFiles: string[], runtimeCode: string)
 
 /**
  * Scan traced chunk files for external module subpath imports.
- * E.g. find "shiki-43d062b67f27bbdc/wasm" in chunk code and map it to "shiki/wasm".
+ * E.g. find "shiki-43d062b67f27bbdc/wasm" in chunk code and map it to the subpath of the mapped
+ * specifier: "shiki-43d062b67f27bbdc/wasm" for a live link, "shiki/wasm" for a dangling one.
  *
  * Only scans files with "[externals]" in the name since those are the chunks that
  * contain externalImport calls.
@@ -422,11 +479,18 @@ function getInlinableChunks(tracedFiles: string[]): string[] {
 	return Array.from(chunks);
 }
 
+/**
+ * Generate a `requireInlinedChunk` function that maps a `.next`-relative chunk path to a
+ * statically-requirable chunk.
+ *
+ * @param tracedFiles The files traced by Next.js.
+ * @returns The code of the `requireInlinedChunk` function.
+ */
 function inlineChunksFn(tracedFiles: string[]) {
 	// From the outputs, we extract every chunks
 	const chunks = getInlinableChunks(tracedFiles);
 	return `
-  function requireChunk(chunkPath) {
+  function requireInlinedChunk(chunkPath) {
     switch(chunkPath) {
 ${chunks
 	.map(

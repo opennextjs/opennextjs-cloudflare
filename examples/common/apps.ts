@@ -13,7 +13,7 @@ const apps = [
 	"app-pages-router",
 	"app-router",
 	"pages-router",
-	"experimental",
+	"cache-components",
 	// overrides
 	"d1-tag-next",
 	"kv-tag-next",
@@ -24,6 +24,7 @@ const apps = [
 	"gh-119",
 	"gh-219",
 	"gh-223",
+	"gh-1322",
 ] as const;
 
 export type AppName = (typeof apps)[number];

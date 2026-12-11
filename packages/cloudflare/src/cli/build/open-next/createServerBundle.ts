@@ -25,14 +25,13 @@ import type { FunctionOptions, SplittedFunctionOptions } from "@opennextjs/aws/t
 import { getCrossPlatformPathRegex } from "@opennextjs/aws/utils/regex.js";
 import type { Plugin } from "esbuild";
 
-import { getOpenNextConfig } from "../../../api/config.js";
 import { normalizePath } from "../../utils/normalize-path.js";
 import { patchModuleLoadingSignal } from "../patches/plugins/module-loading.js";
 import { patchResRevalidate } from "../patches/plugins/res-revalidate.js";
 import { patchTurbopackRuntime } from "../patches/plugins/turbopack.js";
 import { patchUseCacheIO } from "../patches/plugins/use-cache.js";
+import { patchUseCacheCrossRequestDedupe } from "../patches/plugins/use-cache-dedupe.js";
 import { getEdgeRuntimeRoutes, getUnhandledEdgeRuntimeRoutes } from "../utils/edge-runtime.js";
-import { copyWorkerdPackages } from "../utils/workerd.js";
 
 interface CodeCustomization {
 	// These patches are meant to apply on user and next generated code
@@ -210,7 +209,7 @@ async function generateBundle(
 	buildHelper.copyEnvFile(appBuildOutputPath, packagePath, outputPath);
 
 	// Copy all necessary traced files
-	const { tracedFiles, manifests, nodePackages } = await copyTracedFiles({
+	const { tracedFiles, manifests } = await copyTracedFiles({
 		buildOutputPath: appBuildOutputPath,
 		packagePath,
 		outputDir: outputPath,
@@ -218,27 +217,24 @@ async function generateBundle(
 		bundledNextServer: isBundled,
 	});
 
-	if (getOpenNextConfig(options).cloudflare?.useWorkerdCondition !== false) {
-		// Next does not trace the "workerd" build condition
-		// So we need to copy the whole packages using the condition
-		await copyWorkerdPackages(options, nodePackages);
-	}
-
 	const additionalCodePatches = codeCustomization?.additionalCodePatches ?? [];
 
 	await applyCodePatches(options, tracedFiles, manifests, [
 		awsPatches.patchFetchCacheSetMissingWaitUntil,
 		awsPatches.patchFetchCacheForISR,
 		awsPatches.patchUnstableCacheForISR,
+		awsPatches.patchIncrementalCacheForISR,
 		awsPatches.patchUseCacheForISR,
 		awsPatches.patchNextServer,
 		awsPatches.getEnvVarsPatch(options),
 		awsPatches.patchBackgroundRevalidation,
 		awsPatches.patchNodeEnvironment,
+		awsPatches.patchForwardedActionPath,
 		// Cloudflare specific patches
 		patchModuleLoadingSignal,
 		patchResRevalidate,
 		patchUseCacheIO,
+		patchUseCacheCrossRequestDedupe,
 		patchTurbopackRuntime,
 		...additionalCodePatches,
 	]);

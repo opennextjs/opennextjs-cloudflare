@@ -6,6 +6,7 @@ import { type CommentObject, parse, stringify } from "comment-json";
 
 import { getPackageTemplatesDirPath } from "../../utils/get-package-templates-dir-path.js";
 import { ensureR2Bucket } from "./ensure-r2-bucket.js";
+import { MIN_WRANGLER_COMPATIBILITY_DATE } from "./wrangler-version.js";
 
 /**
  * Gets the path to the Wrangler configuration file if it exists.
@@ -42,7 +43,7 @@ export function findWranglerConfig(appDir: string): string | undefined {
  */
 export async function createWranglerConfigFile(
 	projectDir: string,
-	defaultCompatDate = "2026-08-01"
+	defaultCompatDate = MIN_WRANGLER_COMPATIBILITY_DATE
 ): Promise<{ cachingEnabled: boolean }> {
 	const workerName = getWorkerName(projectDir);
 	const compatibilityDate = (await getLatestCompatDate()) ?? defaultCompatDate;

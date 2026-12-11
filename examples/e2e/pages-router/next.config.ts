@@ -12,6 +12,11 @@ const nextConfig: NextConfig = {
 	typescript: {
 		ignoreBuildErrors: true,
 	},
+	/**
+	 * Defines response headers exercised by the Pages Router E2E suite.
+	 *
+	 * @return The application header definitions
+	 */
 	headers: async () => [
 		{
 			source: "/",
@@ -22,7 +27,39 @@ const nextConfig: NextConfig = {
 				},
 			],
 		},
+		{
+			source: "/condition-headers/:value",
+			has: [
+				{
+					type: "query",
+					key: "tenant",
+					value: "(?<value>.*)",
+				},
+				{ type: "query", key: "my-query" },
+				{ type: "query", key: "items" },
+			],
+			missing: [
+				{
+					type: "query",
+					key: "blocked",
+					value: "(?<value>.*)",
+				},
+			],
+			headers: [
+				{ key: "x-:value", value: ":myquery" },
+				{ key: "x-items", value: ":items*" },
+				{
+					key: "x-route-url",
+					value: "https://example.com/path?tenant=:value&next=(literal)+*",
+				},
+			],
+		},
 	],
+	/**
+	 * Defines rewrite fixtures exercised by the Pages Router E2E suite.
+	 *
+	 * @return The application rewrite definitions
+	 */
 	rewrites: async () => [
 		{ source: "/rewrite", destination: "/", locale: false },
 		{ source: "/rewriteWithQuery", destination: "/api/query?q=1" },
@@ -42,7 +79,76 @@ const nextConfig: NextConfig = {
 			source: "/external-on-image",
 			destination: "https://opennext.js.org/share.png",
 		},
+		{
+			source: "/condition-catchall/:path*",
+			destination: "/:path*",
+		},
+		{
+			source: "/monitoring-tunnel",
+			destination: "/api/query?organizationId=:organizationId&projectId=:projectId",
+			has: [
+				{
+					type: "query",
+					key: "o",
+					value: "(?<organizationId>\\d*)",
+				},
+				{
+					type: "query",
+					key: "p",
+					value: "(?<projectId>\\d*)",
+				},
+			],
+		},
+		{
+			source: "/condition-repeated",
+			destination: "/api/query?selected=:selected",
+			has: [
+				{
+					type: "query",
+					key: "items",
+					value: "(?<selected>.*)",
+				},
+			],
+		},
+		{
+			source: "/condition-value-less",
+			destination: "/api/query?selected=:items*",
+			has: [{ type: "query", key: "items" }],
+		},
+		{
+			source: "/condition-host",
+			destination: "/api/dynamic/:host",
+			has: [{ type: "host", value: ".+" }],
+		},
+		{
+			source: "/condition-missing/:value",
+			destination: "/api/dynamic/:value",
+			missing: [
+				{
+					type: "query",
+					key: "blocked",
+					value: "(?<value>.*)",
+				},
+			],
+		},
+		// A rule is evaluated against the result of the previous ones until the path resolves.
+		// `/fallback/[slug]` is a `fallback: false` page.
+		{ source: "/rewrite-chain-prerendered", destination: "/fallback/fallback" },
+		{
+			source: "/rewrite-chain-not-prerendered",
+			destination: "/fallback/not-prerendered",
+		},
+		{
+			source: "/fallback/:slug",
+			destination: "/ssr",
+			has: [{ type: "query", key: "rewrite-chain-test" }],
+		},
 	],
+	/**
+	 * Defines redirect fixtures exercised by the Pages Router E2E suite.
+	 *
+	 * @return The application redirect definitions
+	 */
 	redirects: async () => [
 		{
 			source: "/next-config-redirect-without-locale-support/",
@@ -55,6 +161,18 @@ const nextConfig: NextConfig = {
 			source: "/redirect-with-locale/",
 			destination: "/ssr/",
 			permanent: false,
+		},
+		{
+			source: "/protocol-redirect/:path*",
+			destination: "https://localhost:3002/:path*",
+			permanent: false,
+			has: [
+				{
+					type: "header",
+					key: "x-protocol",
+					value: "http",
+				},
+			],
 		},
 	],
 	trailingSlash: true,
