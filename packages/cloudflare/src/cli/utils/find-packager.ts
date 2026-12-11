@@ -6,7 +6,27 @@ import { compareSemver, findPackagerAndRoot } from "@opennextjs/aws/build/helper
 import type { PackagerDetails } from "../commands/utils/run-wrangler.js";
 
 /**
+ * Extracts the yarn version from a package.json `packageManager` field.
+ *
+ * Supports a plain version (`yarn@4.5.0`), a version with a Corepack hash (`yarn@4.5.0+sha512.abc`)
+ * and a Corepack URL pin that contains the version as a path segment
+ * (`yarn@https://repo.yarnpkg.com/4.5.0/packages/yarnpkg-cli/bin/yarn.js`).
+ *
+ * @param packageManager The `packageManager` field.
+ * @returns The yarn version, or `undefined` when it is not yarn or the version can not be found.
+ */
+export function getYarnVersion(packageManager: string | undefined): string | undefined {
+	if (!packageManager?.startsWith("yarn@")) return undefined;
+
+	const spec = packageManager.slice("yarn@".length);
+
+	return (/^v?(\d+(?:\.\d+){0,2})(?:[-+]|$)/.exec(spec) ?? /\/v?(\d+\.\d+\.\d+)\//.exec(spec))?.[1];
+}
+
+/**
  * Checks the package.json `packageManager` field to determine whether yarn modern (>= 4.0.0) is used.
+ *
+ * Yarn is considered classic when the version can not be determined.
  *
  * @param monorepoRoot The root directory of the monorepo, where the package.json is located.
  * @returns Whether yarn modern is used.
@@ -16,9 +36,7 @@ function isYarnModern(monorepoRoot: string) {
 		readFileSync(path.join(monorepoRoot, "package.json"), "utf-8")
 	);
 
-	if (!packageJson.packageManager?.startsWith("yarn")) return false;
-
-	const [, version] = packageJson.packageManager.split("@");
+	const version = getYarnVersion(packageJson.packageManager);
 	return version ? compareSemver(version, ">=", "4.0.0") : false;
 }
 

@@ -1,7 +1,7 @@
 import mockFs from "mock-fs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { findPackagerDetails } from "./find-packager.js";
+import { findPackagerDetails, getYarnVersion } from "./find-packager.js";
 
 describe("findPackagerDetails", () => {
 	beforeEach(() => {
@@ -25,6 +25,15 @@ describe("findPackagerDetails", () => {
 		{ packageManager: "yarn@3.6.4", expected: "yarn" },
 		{ packageManager: "yarn@1.22.22", expected: "yarn" },
 		{ packageManager: undefined, expected: "yarn" },
+		{ packageManager: "yarn@4.5.0+sha512.abc", expected: "yarn-modern" },
+		{ packageManager: "yarn@1.22.22+sha512.abc", expected: "yarn" },
+		{
+			packageManager: "yarn@https://repo.yarnpkg.com/4.5.0/packages/yarnpkg-cli/bin/yarn.js",
+			expected: "yarn-modern",
+		},
+		{ packageManager: "yarn@https://example.com/yarn.js", expected: "yarn" },
+		{ packageManager: "yarn@garbage", expected: "yarn" },
+		{ packageManager: "yarn", expected: "yarn" },
 	])("should detect yarn as $expected for packageManager=$packageManager", ({ packageManager, expected }) => {
 		setupProject("yarn.lock", { packageManager });
 
@@ -39,5 +48,27 @@ describe("findPackagerDetails", () => {
 		setupProject(lockFile, { packageManager: `${packager}@1.0.0` });
 
 		expect(findPackagerDetails("/project")).toEqual({ packager, monorepoRoot: "/project" });
+	});
+});
+
+describe("getYarnVersion", () => {
+	it.each([
+		{ packageManager: "yarn@4.5.0", expected: "4.5.0" },
+		{ packageManager: "yarn@4.5.0+sha512.abc", expected: "4.5.0" },
+		{ packageManager: "yarn@4.0.0-rc.1", expected: "4.0.0" },
+		{
+			packageManager: "yarn@https://repo.yarnpkg.com/4.5.0/packages/yarnpkg-cli/bin/yarn.js",
+			expected: "4.5.0",
+		},
+		{ packageManager: "yarn@https://repo.yarnpkg.com/4.5.0/yarn.js#sha224.abc", expected: "4.5.0" },
+		{ packageManager: "yarn@https://example.com/yarn.js", expected: undefined },
+		{ packageManager: "yarn@garbage", expected: undefined },
+		{ packageManager: "yarn@4", expected: "4" },
+		{ packageManager: "yarn@4.5", expected: "4.5" },
+		{ packageManager: "yarn", expected: undefined },
+		{ packageManager: "pnpm@10.0.0", expected: undefined },
+		{ packageManager: undefined, expected: undefined },
+	])("should return $expected for packageManager=$packageManager", ({ packageManager, expected }) => {
+		expect(getYarnVersion(packageManager)).toBe(expected);
 	});
 });
