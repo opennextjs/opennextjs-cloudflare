@@ -6,6 +6,8 @@ import { IgnorableError } from "@opennextjs/aws/utils/error.js";
 import { getCloudflareContext } from "../../cloudflare-context.js";
 import { debugCache, isRevalidatedResponse } from "../internal.js";
 
+export const NAME = "memory-queue";
+
 export const DEFAULT_REVALIDATION_TIMEOUT_MS = 10_000;
 
 /**
@@ -16,7 +18,7 @@ export const DEFAULT_REVALIDATION_TIMEOUT_MS = 10_000;
  * A service binding called `WORKER_SELF_REFERENCE` that points to your worker is required.
  */
 export class MemoryQueue implements Queue {
-	readonly name = "memory-queue";
+	readonly name = NAME;
 
 	revalidatedPaths = new Set<string>();
 
