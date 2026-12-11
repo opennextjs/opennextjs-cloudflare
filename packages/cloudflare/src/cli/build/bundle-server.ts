@@ -93,6 +93,36 @@ export function getShimAliases(shimsDir: string, useOg: boolean): Record<string,
 }
 
 /**
+ * Returns the Next.js traces of the files bundled in the default server function.
+ *
+ * Routes claimed by a function declared in the OpenNext config `functions` are built into their own
+ * `server-functions/<name>` directory by `createServerBundle` and are not copied to the default
+ * function. Their traces must not be used to patch (or enable OG in) the default function.
+ *
+ * @param buildOpts Build options.
+ * @returns The absolute paths of the `.nft.json` traces for the default function.
+ */
+export function getDefaultFunctionTraceFiles(buildOpts: BuildOptions): string[] {
+	const { config } = buildOpts;
+	const excluded = new Set<string>();
+	// External middleware has its own bundle and must not enable OG in the server bundle.
+	if (config.middleware?.external) {
+		excluded.add("middleware.js.nft.json");
+	}
+	// Same route keys as `createServerBundle`, i.e. `app/blog/[slug]/page` for `app/blog/[slug]/page.js`.
+	for (const fn of Object.values(config.functions ?? {})) {
+		for (const route of fn.routes) {
+			excluded.add(`${route}.js.nft.json`);
+		}
+	}
+
+	const serverDir = path.join(buildOpts.appBuildOutputPath, ".next/server");
+	return globSync("**/*.nft.json", { cwd: serverDir, posix: true })
+		.filter((trace) => !excluded.has(trace))
+		.map((trace) => path.join(serverDir, trace));
+}
+
+/**
  * Bundle the Open Next server.
  *
  * @param buildOpts Build options.
@@ -117,13 +147,7 @@ export async function bundleServer(buildOpts: BuildOptions, projectOpts: Project
 	const outputPath = path.join(outputDir, "server-functions", "default");
 	const useOg = patchVercelOgLibrary(buildOpts, {
 		outputDir: outputPath,
-		traceFiles: globSync("**/*.nft.json", {
-			cwd: path.join(buildOpts.appBuildOutputPath, ".next/server"),
-			absolute: true,
-			windowsPathsNoEscape: true,
-			// External middleware has its own bundle and must not enable OG in the server bundle.
-			ignore: buildOpts.config.middleware?.external ? "middleware.js.nft.json" : [],
-		}),
+		traceFiles: getDefaultFunctionTraceFiles(buildOpts),
 	});
 	const packagePath = getPackagePath(buildOpts);
 	const openNextServer = path.join(outputPath, packagePath, `index.mjs`);
