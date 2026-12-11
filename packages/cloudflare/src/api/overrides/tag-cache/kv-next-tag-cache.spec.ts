@@ -88,6 +88,22 @@ describe("KVNextModeTagCache", () => {
 			expect(error).toHaveBeenCalledWith("No KV binding NEXT_TAG_CACHE_KV found");
 		});
 
+		it("should read more than 100 tags with several bulk gets of at most 100 keys", async () => {
+			mockGet.mockImplementation(async (keys: string[]) => {
+				if (keys.length > 100) {
+					throw new Error("You can request a maximum of 100 keys");
+				}
+				return new Map(keys.map((key) => [key, key.endsWith("/tag150") ? 5000 : null]));
+			});
+
+			const tags = Array.from({ length: 230 }, (_, i) => `tag${i}`);
+			const result = await tagCache.getLastRevalidated(tags);
+
+			expect(result).toBe(5000);
+			expect(mockGet).toHaveBeenCalledTimes(3);
+			expect(error).not.toHaveBeenCalled();
+		});
+
 		it("should return the maximum revalidation time for given tags", async () => {
 			const mockTime = 1234567890;
 			mockGet.mockResolvedValue(
