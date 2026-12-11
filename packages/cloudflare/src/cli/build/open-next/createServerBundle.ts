@@ -28,6 +28,7 @@ import type { Plugin } from "esbuild";
 import { normalizePath } from "../../utils/normalize-path.js";
 import { patchModuleLoadingSignal } from "../patches/plugins/module-loading.js";
 import { patchResRevalidate } from "../patches/plugins/res-revalidate.js";
+import { patchResponseCacheBatcher } from "../patches/plugins/response-cache-batcher.js";
 import { patchTurbopackRuntime } from "../patches/plugins/turbopack.js";
 import { patchUseCacheIO } from "../patches/plugins/use-cache.js";
 import { patchUseCacheCrossRequestDedupe } from "../patches/plugins/use-cache-dedupe.js";
@@ -209,6 +210,7 @@ async function generateBundle(
 		patchResRevalidate,
 		patchUseCacheIO,
 		patchUseCacheCrossRequestDedupe,
+		patchResponseCacheBatcher,
 		patchTurbopackRuntime,
 		...additionalCodePatches,
 	]);
