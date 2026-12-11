@@ -2,7 +2,10 @@ import { resolve } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { getCloudflareContext, initOpenNextCloudflareForDev } from "./cloudflare-context.js";
+import type {
+	getCloudflareContext as GetCloudflareContext,
+	initOpenNextCloudflareForDev as InitOpenNextCloudflareForDev,
+} from "./cloudflare-context.js";
 
 const getPlatformProxy = vi.hoisted(() => vi.fn());
 
@@ -10,12 +13,42 @@ vi.mock("wrangler", () => ({ getPlatformProxy }));
 
 const contextSymbol = Symbol.for("__cloudflare-context__");
 
+describe("initOpenNextCloudflareForDev", () => {
+	let initOpenNextCloudflareForDev: typeof InitOpenNextCloudflareForDev;
+
+	beforeEach(async () => {
+		vi.resetModules();
+		vi.stubGlobal("AsyncLocalStorage", undefined);
+		({ initOpenNextCloudflareForDev } = await import("./cloudflare-context.js"));
+	});
+
+	afterEach(() => {
+		vi.unstubAllGlobals();
+	});
+
+	it("returns the first call's promise and warns on subsequent calls", async () => {
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+		const first = initOpenNextCloudflareForDev();
+		expect(warn).not.toHaveBeenCalled();
+
+		expect(initOpenNextCloudflareForDev()).toBe(first);
+		expect(warn).toHaveBeenCalledOnce();
+		await expect(first).resolves.toBeUndefined();
+	});
+});
+
 describe("wrangler config forwarding", () => {
 	// eslint-disable-next-line @typescript-eslint/no-explicit-any
 	const g = globalThis as any;
 	let originalRunInContext: unknown;
+	let initOpenNextCloudflareForDev: typeof InitOpenNextCloudflareForDev;
+	let getCloudflareContext: typeof GetCloudflareContext;
 
 	beforeEach(async () => {
+		// `initOpenNextCloudflareForDev` only runs once per module instance
+		vi.resetModules();
+		({ initOpenNextCloudflareForDev, getCloudflareContext } = await import("./cloudflare-context.js"));
 		getPlatformProxy.mockReset().mockResolvedValue({ env: {}, cf: {}, ctx: {} });
 		vi.stubEnv("NEXT_DEV_WRANGLER_CONFIG_PATH", "");
 		vi.stubEnv("NEXT_DEV_WRANGLER_ENV", "");
@@ -26,13 +59,13 @@ describe("wrangler config forwarding", () => {
 
 	afterEach(async () => {
 		vi.unstubAllEnvs();
+		vi.unstubAllGlobals();
 		delete g[contextSymbol];
-		delete g.AsyncLocalStorage;
 		(await import("node:vm")).default.runInContext = originalRunInContext as never;
 	});
 
 	it("initOpenNextCloudflareForDev persists an absolute configPath and the environment", async () => {
-		g.AsyncLocalStorage = class {};
+		vi.stubGlobal("AsyncLocalStorage", class {});
 		await initOpenNextCloudflareForDev({ configPath: "custom.jsonc", environment: "staging" });
 
 		expect(process.env.NEXT_DEV_WRANGLER_CONFIG_PATH).toBe(resolve("custom.jsonc"));
@@ -53,7 +86,8 @@ describe("wrangler config forwarding", () => {
 	it("explicit options win over the env vars", async () => {
 		vi.stubEnv("NEXT_DEV_WRANGLER_CONFIG_PATH", "/abs/from-env.jsonc");
 		vi.stubEnv("NEXT_DEV_WRANGLER_ENV", "from-env");
-		g.AsyncLocalStorage = class {};
+		vi.stubGlobal("AsyncLocalStorage", class {});
+		vi.spyOn(console, "warn").mockImplementation(() => {});
 
 		await initOpenNextCloudflareForDev({ configPath: "explicit.jsonc", environment: "explicit" });
 
