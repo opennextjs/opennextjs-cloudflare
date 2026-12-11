@@ -134,7 +134,7 @@ type InternalGlobalThis<
 /**
  * Env var holding the wrangler environment to use when getting the context from wrangler.
  */
-const WRANGLER_ENV_VAR = "NEXT_DEV_WRANGLER_ENV";
+export const WRANGLER_ENV_VAR = "NEXT_DEV_WRANGLER_ENV";
 
 /**
  * Env var holding the (absolute) path of the wrangler config file to use when getting the context from wrangler.
@@ -318,7 +318,9 @@ async function initOpenNextCloudflareForDevImpl(options?: GetPlatformProxyOption
 	const shouldInitializationRun = shouldContextInitializationRun();
 	if (!shouldInitializationRun) return;
 
-	if (options?.environment && process.env.NEXT_DEV_WRANGLER_ENV) {
+	// Only warn on a conflicting value: child processes inherit the value persisted below by their parent.
+	const envFromEnvVar = process.env[WRANGLER_ENV_VAR];
+	if (options?.environment && envFromEnvVar && envFromEnvVar !== options.environment) {
 		console.warn(
 			`'initOpenNextCloudflareForDev' has been called with an environment option while NEXT_DEV_WRANGLER_ENV is set.` +
 				` NEXT_DEV_WRANGLER_ENV will be ignored and the environment will be set to: '${options.environment}'`

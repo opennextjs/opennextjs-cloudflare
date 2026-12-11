@@ -72,6 +72,28 @@ describe("wrangler config forwarding", () => {
 		expect(process.env.NEXT_DEV_WRANGLER_ENV).toBe("staging");
 	});
 
+	it("does not warn when the inherited NEXT_DEV_WRANGLER_ENV matches the environment option", async () => {
+		// i.e. a `next build` SSG worker inheriting the value persisted by its parent process
+		vi.stubEnv("NEXT_DEV_WRANGLER_ENV", "staging");
+		vi.stubGlobal("AsyncLocalStorage", class {});
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+		await initOpenNextCloudflareForDev({ environment: "staging" });
+
+		expect(warn).not.toHaveBeenCalled();
+	});
+
+	it("warns when NEXT_DEV_WRANGLER_ENV conflicts with the environment option", async () => {
+		vi.stubEnv("NEXT_DEV_WRANGLER_ENV", "from-env");
+		vi.stubGlobal("AsyncLocalStorage", class {});
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+		await initOpenNextCloudflareForDev({ environment: "staging" });
+
+		expect(warn).toHaveBeenCalledOnce();
+		expect(process.env.NEXT_DEV_WRANGLER_ENV).toBe("staging");
+	});
+
 	it("falls back to the env vars when the global context is absent", async () => {
 		vi.stubEnv("NEXT_DEV_WRANGLER_CONFIG_PATH", "/abs/custom.jsonc");
 		vi.stubEnv("NEXT_DEV_WRANGLER_ENV", "staging");
