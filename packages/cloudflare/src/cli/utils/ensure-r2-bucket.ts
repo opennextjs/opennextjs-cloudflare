@@ -19,9 +19,12 @@ function getErrorMessage(error: unknown): string {
  * Gets the authentication credentials for Cloudflare API calls.
  *
  * Checks the following sources in order:
- * 1. CLOUDFLARE_API_TOKEN environment variable
- * 2. CLOUDFLARE_API_KEY + CLOUDFLARE_EMAIL environment variables
+ * 1. CLOUDFLARE_API_KEY + CLOUDFLARE_EMAIL environment variables (the global API key)
+ * 2. CLOUDFLARE_API_TOKEN environment variable
  * 3. `wrangler auth token --json` (e.g. OAuth token from `wrangler login`)
+ *
+ * The global API key comes before the API token, like in wrangler, so this code and the wrangler
+ * commands of `populate-cache` authenticate the same way when both are set.
  *
  * The environment variables are read directly instead of going through wrangler, because wrangler
  * versions older than 4.152.0 print nothing with a stricter `WRANGLER_LOG`.
@@ -30,12 +33,12 @@ function getErrorMessage(error: unknown): string {
  * @returns The auth credentials if available, undefined otherwise
  */
 function getAuthCredentials(options: PackagerDetails): CloudflareAuth | undefined {
-	if (process.env.CLOUDFLARE_API_TOKEN) {
-		return { apiToken: process.env.CLOUDFLARE_API_TOKEN };
-	}
-
 	if (process.env.CLOUDFLARE_API_KEY && process.env.CLOUDFLARE_EMAIL) {
 		return { apiKey: process.env.CLOUDFLARE_API_KEY, apiEmail: process.env.CLOUDFLARE_EMAIL };
+	}
+
+	if (process.env.CLOUDFLARE_API_TOKEN) {
+		return { apiToken: process.env.CLOUDFLARE_API_TOKEN };
 	}
 
 	const result = runWrangler(options, ["auth", "token", "--json"], { logging: "none" });

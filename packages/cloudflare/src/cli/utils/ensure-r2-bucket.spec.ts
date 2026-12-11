@@ -222,6 +222,23 @@ describe("ensureR2Bucket", () => {
 		});
 	});
 
+	it("prefers the global API key and email over the API token, like wrangler", async () => {
+		vi.stubEnv("CLOUDFLARE_API_TOKEN", "env-token");
+		vi.stubEnv("CLOUDFLARE_API_KEY", "env-key");
+		vi.stubEnv("CLOUDFLARE_EMAIL", "env@example.com");
+
+		await expect(ensureR2Bucket("/tmp/app", "test-bucket")).resolves.toEqual({
+			success: true,
+			bucketName: "test-bucket",
+		});
+		expect(runWrangler).not.toHaveBeenCalled();
+		expect(fetchMock.mock.calls[0]![1].headers).toMatchObject({
+			"X-Auth-Key": "env-key",
+			"X-Auth-Email": "env@example.com",
+		});
+		expect(fetchMock.mock.calls[0]![1].headers).not.toHaveProperty("Authorization");
+	});
+
 	it("falls back to `wrangler login` and logs at debug level when wrangler prints nothing (interactive)", async () => {
 		vi.mocked(runWrangler)
 			.mockReturnValueOnce({ success: true, stdout: "", stderr: "" })
