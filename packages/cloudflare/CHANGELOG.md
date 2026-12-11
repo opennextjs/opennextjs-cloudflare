@@ -1,5 +1,46 @@
 # @opennextjs/cloudflare
 
+## 1.21.0
+
+### Minor Changes
+
+- [#1547](https://github.com/opennextjs/opennextjs-cloudflare/pull/1547) [`a856711`](https://github.com/opennextjs/opennextjs-cloudflare/commit/a85671132e286225a22540ca0df163d859344296) Thanks [@vicb](https://github.com/vicb)! - chore: bump `@opennextjs/aws` to 4.3.0
+
+  See details at <https://github.com/opennextjs/opennextjs-aws/releases/tag/v4.3.0>
+
+  - Cache the 404 of a Pages Router `getStaticProps` returning `notFound: true`. Return `revalidate` with `notFound: true` so that a path created later stops being a 404, or set `cachePagesNotFound: false` in `open-next.config.ts` to keep the previous behavior. Custom incremental caches that inspect the entry `type` must handle the new `"notFound"` type.
+  - Apply every matching `afterFiles` and `fallback` rewrite, like Next.js.
+  - Revalidate stale PPR pages in the background.
+  - Keep the status code of a middleware `NextResponse.next()` response, and redirect when it has a redirect status and a `location` header.
+  - Require the preview mode id to treat a request as an ISR revalidation.
+  - Ignore a malformed `Accept-Language` header instead of failing the request.
+
+### Patch Changes
+
+- [#1545](https://github.com/opennextjs/opennextjs-cloudflare/pull/1545) [`703f145`](https://github.com/opennextjs/opennextjs-cloudflare/commit/703f145edb8f2f15e90c31801cc44e339af41f01) Thanks [@vicb](https://github.com/vicb)! - chore: require wrangler 4.160.1 and default to the 2026-11-10 compatibility date
+
+- [#1538](https://github.com/opennextjs/opennextjs-cloudflare/pull/1538) [`e6ce9f0`](https://github.com/opennextjs/opennextjs-cloudflare/commit/e6ce9f0c1ac1fcc5c81174f8c52aee167a839751) Thanks [@ahmed-abdelkafi](https://github.com/ahmed-abdelkafi)! - chore: replace the `cloudflare` SDK with a small fetch helper
+
+  This removes the deprecation warning for `node-domexception` when installing the adapter.
+
+- [#1546](https://github.com/opennextjs/opennextjs-cloudflare/pull/1546) [`1912ce0`](https://github.com/opennextjs/opennextjs-cloudflare/commit/1912ce03f162c90a1ca8e35d570e1333b0c32441) Thanks [@parth-access](https://github.com/parth-access)! - fix: count the revalidation of a PPR page as a success in the Durable Object and memory queues
+
+  Revalidating a stale page that uses Partial Prerendering (PPR) was reported as a failure: the Durable Object queue logged "The revalidation for ... cannot be done. This error should never happen." and revalidated the page again on the next request, and the memory queue logged "Revalidation failed for ...". These revalidations are now counted as successful.
+
+- [#1537](https://github.com/opennextjs/opennextjs-cloudflare/pull/1537) [`039bb22`](https://github.com/opennextjs/opennextjs-cloudflare/commit/039bb221aa8754e078a374d62a42b7e51efbea50) Thanks [@Misyuk-T](https://github.com/Misyuk-T)! - fix: do not delay a failed revalidation of the Durable Object queue until another route's retry
+
+  With the Durable Object queue (`DOQueueHandler`), a failed revalidation was not retried at its own retry time when an alarm for another route's longer backoff was already set: it waited for that alarm. The alarm is now moved earlier when needed, and an overdue route (one that becomes due while the alarm retries other routes, or one restored after a restart) is retried right away instead of waiting an extra retry interval. The alarm also no longer retries the earliest route that is not due yet. That early retry ignored the route's backoff and counted toward `maxRetries` when it failed.
+
+- [#1544](https://github.com/opennextjs/opennextjs-cloudflare/pull/1544) [`9f20acb`](https://github.com/opennextjs/opennextjs-cloudflare/commit/9f20acb7bb031367166ad11d535c96cafaea0880) Thanks [@vicb](https://github.com/vicb)! - fix: shim the `next/dist/server/require-hook` import added in Next.js 16
+
+  Next.js 16 also loads its require hook as `next/dist/server/require-hook`, which the shim silently stopped matching, so the hook was bundled again and patched `Module.prototype.require` at runtime. Both imports are now shimmed, as on Next.js 15.
+
+- [#1532](https://github.com/opennextjs/opennextjs-cloudflare/pull/1532) [`ef347b5`](https://github.com/opennextjs/opennextjs-cloudflare/commit/ef347b55bebd3884ab9dc3fa62d0cf63129c2184) Thanks [@artunerol](https://github.com/artunerol)! - fix: prevent concurrent `"use cache"` requests from hanging on Next.js 16.3+
+
+  Since Next.js 16.3, a request that misses a `"use cache"` entry while another request is filling it waits for that fill, including its cache write. On Workers, that I/O belongs to the first request: once the first request ends, the waiting requests can hang ("The Workers runtime canceled this request because it detected that your Worker's code had hung" / "This promise was created by a request that has since ended") or only render the Suspense fallback.
+
+  Requests no longer wait on each other: when several requests miss the same entry at the same time, each one now runs the cached function and writes the entry, as before Next.js 16.3. Deduplication within a single request is unchanged.
+
 ## 1.20.20
 
 ### Patch Changes
