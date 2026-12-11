@@ -56,7 +56,7 @@ export async function uploadCommand(
 	);
 
 	const result = runWrangler(
-		buildOpts,
+		buildOpts.packagerDetails,
 		[
 			"versions upload",
 			...args.wranglerArgs,

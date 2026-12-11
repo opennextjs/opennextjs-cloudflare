@@ -23,6 +23,28 @@ function isYarnModern(monorepoRoot: string) {
 }
 
 /**
+ * Resolves the package manager details used to run wrangler.
+ *
+ * `@opennextjs/aws` reports every yarn version as `"yarn"`. Yarn >= 4.0.0 is reported here as `"yarn-modern"`,
+ * every other yarn version as `"yarn"`.
+ *
+ * @param details The package manager and monorepo root as detected by `@opennextjs/aws`.
+ * @returns The package manager details.
+ */
+export function getPackagerDetails({
+	packager,
+	monorepoRoot,
+}: {
+	packager: "npm" | "pnpm" | "yarn" | "bun";
+	monorepoRoot: string;
+}): PackagerDetails {
+	return {
+		packager: packager === "yarn" && isYarnModern(monorepoRoot) ? "yarn-modern" : packager,
+		monorepoRoot,
+	};
+}
+
+/**
  * Detects the package manager and monorepo root of a project.
  *
  * Yarn >= 4.0.0 is reported as `"yarn-modern"`, every other yarn version as `"yarn"`.
@@ -33,8 +55,5 @@ function isYarnModern(monorepoRoot: string) {
 export function findPackagerDetails(appPath: string): PackagerDetails {
 	const { packager, root: monorepoRoot } = findPackagerAndRoot(appPath);
 
-	return {
-		packager: packager === "yarn" && isYarnModern(monorepoRoot) ? "yarn-modern" : packager,
-		monorepoRoot,
-	};
+	return getPackagerDetails({ packager, monorepoRoot });
 }
