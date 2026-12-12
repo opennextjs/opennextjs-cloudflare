@@ -46,7 +46,7 @@ import type { R2Response } from "../workers/r2-cache-types.js";
 import { getEnvFromPlatformProxy, quoteShellMeta, type WorkerEnvVar } from "./utils/helpers.js";
 import type { WranglerTarget } from "./utils/run-wrangler.js";
 import { runWrangler } from "./utils/run-wrangler.js";
-import type { WithWranglerArgs } from "./utils/utils.js";
+import type { NormalizedOptions, WithWranglerArgs } from "./utils/utils.js";
 import {
 	getNormalizedOptions,
 	printHeaders,
@@ -105,7 +105,7 @@ async function populateCacheCommand(
 }
 
 export async function populateCache(
-	buildOpts: BuildOptions,
+	buildOpts: NormalizedOptions,
 	config: OpenNextConfig,
 	wranglerConfig: WranglerConfig,
 	populateCacheOptions: PopulateCacheOptions,
@@ -666,7 +666,7 @@ async function sendEntryToR2Worker(options: {
 }
 
 async function populateKVIncrementalCache(
-	buildOpts: BuildOptions,
+	buildOpts: NormalizedOptions,
 	config: WranglerConfig,
 	populateCacheOptions: PopulateCacheOptions,
 	envVars: WorkerEnvVar
@@ -714,7 +714,7 @@ async function populateKVIncrementalCache(
 		fs.writeFileSync(chunkPath, JSON.stringify(kvMapping));
 
 		const result = runWrangler(
-			buildOpts,
+			buildOpts.packagerDetails,
 			[
 				"kv bulk put",
 				quoteShellMeta(chunkPath),
@@ -740,7 +740,7 @@ async function populateKVIncrementalCache(
 }
 
 function populateD1TagCache(
-	buildOpts: BuildOptions,
+	buildOpts: NormalizedOptions,
 	config: WranglerConfig,
 	populateCacheOptions: PopulateCacheOptions
 ) {
@@ -754,7 +754,7 @@ function populateD1TagCache(
 	}
 
 	const result = runWrangler(
-		buildOpts,
+		buildOpts.packagerDetails,
 		[
 			"d1 execute",
 			D1_TAG_BINDING_NAME,
@@ -782,7 +782,7 @@ function populateD1TagCache(
 	// The columns were added in v1.19 to support SWR.
 	// These commands are intentionally non-throwing — they fail harmlessly if the columns already exist.
 	runWrangler(
-		buildOpts,
+		buildOpts.packagerDetails,
 		[
 			"d1 execute",
 			D1_TAG_BINDING_NAME,
