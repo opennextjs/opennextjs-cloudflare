@@ -40,6 +40,23 @@ describe("findPackagerDetails", () => {
 		expect(findPackagerDetails("/project")).toEqual({ packager: expected, monorepoRoot: "/project" });
 	});
 
+	it("should detect yarn modern when package.json starts with a UTF-8 BOM", () => {
+		mockFs({
+			"/project": {
+				"yarn.lock": "",
+				"package.json": `\uFEFF${JSON.stringify({ packageManager: "yarn@4.5.0" })}`,
+			},
+		});
+
+		expect(findPackagerDetails("/project")).toEqual({ packager: "yarn-modern", monorepoRoot: "/project" });
+	});
+
+	it("should fall back to yarn classic when package.json can not be parsed", () => {
+		mockFs({ "/project": { "yarn.lock": "", "package.json": "{ not json" } });
+
+		expect(findPackagerDetails("/project")).toEqual({ packager: "yarn", monorepoRoot: "/project" });
+	});
+
 	it.each([
 		{ lockFile: "pnpm-lock.yaml", packager: "pnpm" },
 		{ lockFile: "package-lock.json", packager: "npm" },
@@ -61,6 +78,10 @@ describe("getYarnVersion", () => {
 			expected: "4.5.0",
 		},
 		{ packageManager: "yarn@https://repo.yarnpkg.com/4.5.0/yarn.js#sha224.abc", expected: "4.5.0" },
+		{
+			packageManager: "yarn@https://repo.yarnpkg.com/4.0.0-rc.53/packages/yarnpkg-cli/bin/yarn.js",
+			expected: "4.0.0",
+		},
 		{ packageManager: "yarn@https://example.com/yarn.js", expected: undefined },
 		{ packageManager: "yarn@garbage", expected: undefined },
 		{ packageManager: "yarn@4", expected: "4" },
