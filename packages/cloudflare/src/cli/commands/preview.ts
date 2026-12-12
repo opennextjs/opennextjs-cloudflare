@@ -2,7 +2,7 @@ import logger from "@opennextjs/aws/logger.js";
 import type yargs from "yargs";
 
 import { populateCache, withPopulateCacheOptions } from "./populate-cache.js";
-import { getEnvFromPlatformProxy } from "./utils/helpers.js";
+import { getEnvFromWranglerConfig } from "./utils/helpers.js";
 import { runWrangler } from "./utils/run-wrangler.js";
 import type { WithWranglerArgs } from "./utils/utils.js";
 import {
@@ -27,13 +27,7 @@ export async function previewCommand(
 	const buildOpts = getNormalizedOptions(config);
 
 	const wranglerConfig = await readWranglerConfig(args);
-	const envVars = await getEnvFromPlatformProxy(
-		{
-			configPath: args.wranglerConfigPath,
-			environment: args.env,
-		},
-		buildOpts
-	);
+	const envVars = await getEnvFromWranglerConfig(wranglerConfig, args.env, buildOpts);
 
 	await populateCache(
 		buildOpts,

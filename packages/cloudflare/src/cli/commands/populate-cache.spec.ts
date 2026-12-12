@@ -102,7 +102,7 @@ vi.mock("./utils/run-wrangler.js", () => ({
 }));
 
 vi.mock("./utils/helpers.js", () => ({
-	getEnvFromPlatformProxy: vi.fn(async () => ({})),
+	getEnvFromWranglerConfig: vi.fn(async () => ({})),
 	quoteShellMeta: vi.fn((s) => s),
 }));
 

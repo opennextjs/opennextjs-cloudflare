@@ -1,5 +1,5 @@
 import { type BuildOptions } from "@opennextjs/aws/build/helper.js";
-import type { GetPlatformProxyOptions } from "wrangler";
+import type { Unstable_Config as WranglerConfig } from "wrangler";
 
 import { extractProjectEnvVars } from "../../utils/extract-project-env-vars.js";
 
@@ -27,35 +27,48 @@ export type WorkerEnvVar = Record<keyof CloudflareEnv, string | undefined>;
  * Loading details:
  *
  * 1. The variables are first initialized from `process.env`
- * 2. They are then augmented/replaced with variables from the wrangler config (`wrangler.jsonc` and `.dev.vars*`)
+ * 2. They are then augmented/replaced with the string `vars` of the wrangler config (for the selected environment)
+ *    and the variables of `.dev.vars.<environment>` or `.dev.vars` (next to the wrangler config).
+ *    When the wrangler config declares `secrets`, only the `.dev.vars` keys that are config `vars` or required secrets are used.
  * 3. They are then augmented with variables from `.env*` files (existing values are not replaced).
  *
- * @param options Options to pass to `getPlatformProxy`, i.e. to set the environment
+ * The bindings (KV, R2, Hyperdrive, Durable Objects, ...) are not instantiated: only the variables are read.
+ *
+ * @param wranglerConfig The wrangler config, as returned by `readWranglerConfig`
+ * @param environment The wrangler environment (`--env`), used to select `.dev.vars.<environment>`
  * @param buildOpts Open Next build options
  * @returns the env vars
  */
-export async function getEnvFromPlatformProxy(options: GetPlatformProxyOptions, buildOpts: BuildOptions) {
+export async function getEnvFromWranglerConfig(
+	wranglerConfig: WranglerConfig,
+	environment: string | undefined,
+	buildOpts: BuildOptions
+) {
 	// 1. Start from `process.env`
 	const envVars = process.env;
 
-	const { getPlatformProxy } = await import("wrangler");
+	const { unstable_getVarsForDev: getVarsForDev } = await import("wrangler");
 
-	// 2. Apply vars from workers `env`
-	const proxy = await getPlatformProxy<CloudflareEnv>({
-		...options,
+	// 2. Apply the wrangler config `vars` and the `.dev.vars*` file.
+	// This is what `getPlatformProxy` exposes as string bindings, without starting Miniflare
+	// (which would fail for bindings that need a local setup, i.e. Hyperdrive).
+	const vars = getVarsForDev(
+		wranglerConfig.userConfigPath,
 		// Next.js uses a different mechanism to load `.env*` files from wrangler.
-		// We prevent wrangler for loading the files and handle that in `getEnvFromPlatformProxy`.
-		envFiles: [],
-	});
+		// An empty list prevents wrangler from loading them; they are handled in step 3.
+		[],
+		wranglerConfig.vars,
+		environment,
+		false,
+		wranglerConfig.secrets
+	);
 
-	Object.entries(proxy.env).forEach(([key, value]) => {
-		if (typeof value === "string") {
-			// filter out bindings by only considering string values
-			envVars[key as keyof CloudflareEnv] = value;
+	for (const [key, binding] of Object.entries(vars)) {
+		if (typeof binding.value === "string") {
+			// `json` vars can be objects; only consider string values
+			envVars[key] = binding.value;
 		}
-	});
-
-	await proxy.dispose();
+	}
 
 	// 3. Apply new vars from `.env*` files
 	let mode: "production" | "development" | "test" = "production";
