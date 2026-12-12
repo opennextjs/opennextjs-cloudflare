@@ -1,4 +1,3 @@
-import { resolve } from "node:path";
 import type { Context, RunningCodeOptions } from "node:vm";
 
 import type { GetPlatformProxyOptions as WranglerGetPlatformProxyOptions } from "wrangler";
@@ -332,6 +331,9 @@ async function initOpenNextCloudflareForDevImpl(options?: GetPlatformProxyOption
 	// the environment; undefined options leave the environment untouched.
 	// The config path is made absolute as the workers might not share the same cwd.
 	if (options?.configPath) {
+		// Imported dynamically (like `module` and `wrangler` below): this file is also bundled in the Worker,
+		// where `node:path` can not be resolved at build time.
+		const { resolve } = await import(/* webpackIgnore: true */ `${"__path".replaceAll("_", "")}`);
 		process.env[WRANGLER_CONFIG_PATH_ENV_VAR] = resolve(options.configPath);
 	}
 	if (options?.environment) {
