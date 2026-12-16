@@ -16,6 +16,9 @@ import {
 
 const execFileAsync = promisify(execFile);
 
+// Spawning a Node.js process can exceed the default 5s timeout when the test files run in parallel.
+const SPAWN_TIMEOUT_MS = 30_000;
+
 /**
  * Bundles `contents` with `nodeBuiltinsPlugin` installed.
  *
@@ -93,7 +96,7 @@ async function bundleAndEvaluate(contents: string): Promise<unknown> {
 	);
 }
 
-describe("nodeBuiltinsPlugin", () => {
+describe("nodeBuiltinsPlugin", { timeout: SPAWN_TIMEOUT_MS }, () => {
 	test("converts `require` calls into a CommonJS virtual module", async () => {
 		const code = await bundle(`module.exports = require("node:crypto");`);
 
@@ -168,7 +171,7 @@ describe("nodeBuiltinsPlugin", () => {
 	});
 });
 
-describe("opentelemetryFallbackPlugin", () => {
+describe("opentelemetryFallbackPlugin", { timeout: SPAWN_TIMEOUT_MS }, () => {
 	// The module of Next.js requiring `@opentelemetry/api`.
 	const tracer = "next/dist/server/lib/trace/tracer.js";
 	// The entry points `@opentelemetry/api` declares.
