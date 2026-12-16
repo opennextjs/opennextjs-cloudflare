@@ -55,7 +55,7 @@
 	"dependencies": {
 		"@ast-grep/napi": "^0.45.3",
 		"@dotenvx/dotenvx": "catalog:",
-		"@opennextjs/aws": "4.3.0",
+		"@opennextjs/aws": "4.3.1",
 		"ci-info": "^4.2.0",
 		"comment-json": "^4.5.1",
 		"enquirer": "^2.4.1",
@@ -90,7 +90,7 @@
 		"vitest": "catalog:"
 	},
 	"peerDependencies": {
-		"next": ">=15.5.29 <16 || >=16.4.5",
+		"next": ">=15.5.31 <16 || >=16.5.2",
 		"rclone.js": "^0.6.6",
 		"wrangler": "catalog:"
 	},

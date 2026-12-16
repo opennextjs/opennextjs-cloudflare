@@ -2,10 +2,11 @@ import { createHash } from "node:crypto";
 
 import { type APIResponse, expect } from "@playwright/test";
 
-// Next.js 16.3.8 uses Sharp in Node (including prerendering) and resvg WASM in Workers.
-// They render the same fixture with slightly different pixels, so check each output exactly.
+// Next.js uses Sharp in Node (including prerendering) and resvg WASM in Workers.
+// They have rendered the same fixture with slightly different pixels (Next.js 16.3.8), so check each output exactly.
+// Both outputs are identical since Next.js 16.5.2.
 export const OG_IMAGE_MD5 = {
-	node: "db156985b60003a865f90a65670ab5d0",
+	node: "7b4e705905f98fd94b60e31a1ab12a9d",
 	workerd: "7b4e705905f98fd94b60e31a1ab12a9d",
 } as const;
 

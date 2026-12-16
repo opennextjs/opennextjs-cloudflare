@@ -5,7 +5,8 @@ import { getCloudflareContext } from "@opennextjs/cloudflare";
 
 export function middleware(request: NextRequest, event: NextFetchEvent) {
 	console.log("middleware");
-	// `request.nextUrl.pathname` is not decoded: `/%61dmin` must be checked as `/admin`.
+	// OpenNext only decodes the encoded unreserved characters of `request.nextUrl.pathname` (`/%61dmin` is `/admin`),
+	// and `next dev` does not decode it: decode the pathname before checking it.
 	let pathname: string;
 	try {
 		pathname = decodeURIComponent(request.nextUrl.pathname);
@@ -15,7 +16,8 @@ export function middleware(request: NextRequest, event: NextFetchEvent) {
 	if (pathname.startsWith("/admin")) {
 		return new NextResponse("Authentication required", { status: 401 });
 	}
-	if (request.nextUrl.pathname === "/encoded-m%69ddleware") {
+	// For: "middleware matches encoded paths" (`/encoded-m%69ddleware`)
+	if (pathname === "/encoded-middleware") {
 		return new NextResponse("Middleware matched encoded path");
 	}
 	if (request.nextUrl.pathname === "/about") {
