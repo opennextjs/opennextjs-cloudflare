@@ -34,8 +34,8 @@ test.describe("public files", () => {
 			});
 		}
 
-		// Next.js serves the file while the assets binding redirects to the canonical encoding.
-		// The middleware runs for both paths.
+		// The encoded unreserved characters are decoded before routing: the middleware sees and protects
+		// `/protected/handbook.html`, which is then served.
 		test("/protected/hand%62ook.html", async ({ request }) => {
 			const path = "/protected/hand%62ook.html";
 			const unauthorized = await request.get(path);
@@ -43,8 +43,8 @@ test.describe("public files", () => {
 			expect(await unauthorized.text()).not.toContain("HANDBOOK_SECRET");
 
 			const authorized = await request.get(path, { headers: SESSION, maxRedirects: 0 });
-			expect(authorized.status()).toBe(307);
-			expect(authorized.headers().location).toBe("/protected/handbook.html");
+			expect(authorized.status()).toBe(200);
+			expect(await authorized.text()).toContain("HANDBOOK_SECRET");
 		});
 	});
 
