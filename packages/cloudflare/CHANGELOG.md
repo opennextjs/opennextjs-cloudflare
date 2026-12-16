@@ -1,5 +1,27 @@
 # @opennextjs/cloudflare
 
+## 1.21.1
+
+### Patch Changes
+
+- [#1560](https://github.com/opennextjs/opennextjs-cloudflare/pull/1560) [`1c01aee`](https://github.com/opennextjs/opennextjs-cloudflare/commit/1c01aee0be2eec4efd8615fcb307574085182994) Thanks [@vicb](https://github.com/vicb)! - chore: bump `@opennextjs/aws` to 4.3.1
+
+  See details at <https://github.com/opennextjs/opennextjs-aws/releases/tag/v4.3.1>
+
+  - With `trailingSlash`, route a data request (`/_next/data/<buildId>/<path>.json`) with the pathname of its route, including the trailing slash, so the middleware sees the same pathname as for the page. Redirect a path whose last segment looks like a file to remove its trailing slash (`/docs/v1.2/` → `/docs/v1.2`), as Next.js does.
+  - Keep a private `Cache-Control` (`private`, `no-store`, `no-cache`) set by a page or route over the middleware and `next.config` headers, so a per-user response is not cached by a CDN.
+  - With `i18n`, route a path without a locale with the default locale instead of the visitor's preferred locale, as Next.js does. The preferred locale is only used to redirect `/`.
+  - Decode the percent-encoded unreserved characters of the pathname (`A-Z a-z 0-9 - . _ ~`) before routing, so a middleware check on `/docs/secret` also applies to `/docs/s%65cret`. The middleware now sees the decoded pathname (`request.nextUrl.pathname` is `/docs/secret`), and an encoded spelling of a static path selects that route (`/%61bout` serves `/about`).
+  - Respect `headersAndCookiesPriority` on cache-interception results.
+  - Render the app's 404 page for a Pages Router `notFound: true` result instead of a bare `This page could not be found` body.
+
+- [#1560](https://github.com/opennextjs/opennextjs-cloudflare/pull/1560) [`1c01aee`](https://github.com/opennextjs/opennextjs-cloudflare/commit/1c01aee0be2eec4efd8615fcb307574085182994) Thanks [@vicb](https://github.com/vicb)! - chore: require Next.js 15.5.31 or 16.5.2
+
+  Raise the supported Next.js version floor to 15.5.31 and 16.5.2 to include the fixes from
+  [the Next.js security release on Dec 15](https://nextjs.org/blog/december-2026-security-release).
+
+  There is no patched 16.4.x release: Next.js 16.4 users need to upgrade to 16.5.2.
+
 ## 1.21.0
 
 ### Minor Changes
