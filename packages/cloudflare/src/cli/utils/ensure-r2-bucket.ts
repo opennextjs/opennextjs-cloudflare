@@ -1,19 +1,13 @@
 import { findPackagerAndRoot } from "@opennextjs/aws/build/helper.js";
-import Cloudflare from "cloudflare";
 
 import { type PackagerDetails, runWrangler } from "../commands/utils/run-wrangler.js";
 import { askAccountSelection } from "./ask-account-selection.js";
-
-/**
- * Auth credentials returned by `wrangler auth token --json`.
- *
- * Can be either:
- * - A token (OAuth or API token): `{ type: "token"; token: string }`
- * - An API key/email pair: `{ type: "api_key"; apiKey: string; apiEmail: string }`
- */
-type AuthCredentials =
-	| { type: "token"; token: string }
-	| { type: "api_key"; apiKey: string; apiEmail: string };
+import {
+	CloudflareAPIError,
+	type CloudflareAuth,
+	cloudflareFetch,
+	cloudflareFetchPages,
+} from "./cloudflare-api.js";
 
 function getErrorMessage(error: unknown): string {
 	return error instanceof Error ? error.message : String(error);
@@ -30,7 +24,7 @@ function getErrorMessage(error: unknown): string {
  * @param options The build options containing packager and monorepo root
  * @returns The auth credentials if available, undefined otherwise
  */
-function getAuthCredentials(options: PackagerDetails): AuthCredentials | undefined {
+function getAuthCredentials(options: PackagerDetails): CloudflareAuth | undefined {
 	const result = runWrangler(options, ["auth", "token", "--json"], { logging: "none" });
 	if (!result.success) {
 		return undefined;
@@ -42,12 +36,12 @@ function getAuthCredentials(options: PackagerDetails): AuthCredentials | undefin
 			| { type: "api_key"; key: string; email: string };
 
 		if (json.type === "api_key") {
-			return { type: "api_key", apiKey: json.key, apiEmail: json.email };
+			return { apiKey: json.key, apiEmail: json.email };
 		}
 
 		// Both "oauth" and "api_token" types have a token field
 		if (json.token) {
-			return { type: "token", token: json.token };
+			return { apiToken: json.token };
 		}
 	} catch {
 		/* empty */
@@ -61,20 +55,24 @@ function getAuthCredentials(options: PackagerDetails): AuthCredentials | undefin
  *
  * Tries the following sources in order:
  * 1. CLOUDFLARE_ACCOUNT_ID or CF_ACCOUNT_ID environment variable
- * 2. List accounts using the SDK and return the first one
+ * 2. List accounts using the API, returning the sole account or prompting to choose if multiple exist
  *
- * @param client The Cloudflare SDK client
+ * @param auth The Cloudflare API credentials
  * @returns The account ID if available, undefined otherwise
  */
-async function getAccountId(client: Cloudflare): Promise<string | undefined> {
-	if (process.env.CLOUDFLARE_ACCOUNT_ID || process.env.CF_ACCOUNT_ID) {
-		return process.env.CLOUDFLARE_ACCOUNT_ID || process.env.CF_ACCOUNT_ID;
+async function getAccountId(auth: CloudflareAuth): Promise<string | undefined> {
+	const envAccountId = process.env.CLOUDFLARE_ACCOUNT_ID || process.env.CF_ACCOUNT_ID;
+	if (envAccountId) {
+		return envAccountId;
 	}
 
 	try {
-		const accountsList = await client.accounts.list();
 		const accounts: { id: string; name: string }[] = [];
-		for await (const account of accountsList) {
+		for await (const account of cloudflareFetchPages(
+			"/accounts",
+			(result: { id: string; name: string }[]) => result,
+			{ auth }
+		)) {
 			accounts.push({ id: account.id, name: account.name });
 		}
 
@@ -106,12 +104,13 @@ function wranglerLogin(options: PackagerDetails): boolean {
 }
 
 /**
- * Creates an R2 bucket if it doesn't already exist
+ * Creates an R2 bucket if it doesn't already exist.
  *
  * If no auth credentials are available, falls back to wrangler login for OAuth authentication.
  *
  * @param projectDir The project directory to detect the package manager
  * @param bucketName The name of the R2 bucket to create
+ * @param jurisdiction Optional R2 bucket jurisdiction
  * @returns An object indicating success with the bucket name, or failure
  */
 export async function ensureR2Bucket(
@@ -139,34 +138,24 @@ export async function ensureR2Bucket(
 			}
 		}
 
-		const client =
-			authCredentials.type === "api_key"
-				? new Cloudflare({
-						apiKey: authCredentials.apiKey,
-						apiEmail: authCredentials.apiEmail,
-						defaultHeaders: { "Accept-Encoding": "identity" },
-					})
-				: new Cloudflare({
-						apiToken: authCredentials.token,
-						defaultHeaders: { "Accept-Encoding": "identity" },
-					});
-
-		const accountId = await getAccountId(client);
+		const accountId = await getAccountId(authCredentials);
 		if (!accountId) {
 			return { success: false, error: "Could not determine Cloudflare account ID" };
 		}
 
+		const bucketsPath = `/accounts/${encodeURIComponent(accountId)}/r2/buckets`;
+		const headers = { "cf-r2-jurisdiction": jurisdiction };
+
 		// Check if bucket already exists
 		try {
-			await client.r2.buckets.get(bucketName, {
-				account_id: accountId,
-				// @ts-expect-error Let the API handle validation and potential errors for unsupported jurisdictions
-				jurisdiction,
+			await cloudflareFetch(`${bucketsPath}/${encodeURIComponent(bucketName)}`, {
+				auth: authCredentials,
+				headers,
 			});
 			// Bucket exists
 			return { success: true, bucketName };
 		} catch (error) {
-			if (!(error instanceof Cloudflare.NotFoundError)) {
+			if (!(error instanceof CloudflareAPIError && error.status === 404)) {
 				return {
 					success: false,
 					error: `Failed to check whether bucket exists: ${getErrorMessage(error)}`,
@@ -174,11 +163,11 @@ export async function ensureR2Bucket(
 			}
 		}
 
-		await client.r2.buckets.create({
-			account_id: accountId,
-			name: bucketName,
-			// @ts-expect-error Let the API handle validation and potential errors for unsupported jurisdictions
-			jurisdiction,
+		await cloudflareFetch(bucketsPath, {
+			auth: authCredentials,
+			method: "POST",
+			body: { name: bucketName },
+			headers,
 		});
 
 		return { success: true, bucketName };

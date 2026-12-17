@@ -9,11 +9,15 @@ import { afterEach, beforeEach, describe, expect, test } from "vitest";
 
 import {
 	getMiddlewareChunks,
+	getNodeMiddlewareResolveOptions,
 	nodeBuiltinsPlugin,
 	opentelemetryFallbackPlugin,
 } from "./bundle-node-middleware.js";
 
 const execFileAsync = promisify(execFile);
+
+// Spawning a Node.js process can exceed the default 5s timeout when the test files run in parallel.
+const SPAWN_TIMEOUT_MS = 30_000;
 
 /**
  * Bundles `contents` with `nodeBuiltinsPlugin` installed.
@@ -92,7 +96,7 @@ async function bundleAndEvaluate(contents: string): Promise<unknown> {
 	);
 }
 
-describe("nodeBuiltinsPlugin", () => {
+describe("nodeBuiltinsPlugin", { timeout: SPAWN_TIMEOUT_MS }, () => {
 	test("converts `require` calls into a CommonJS virtual module", async () => {
 		const code = await bundle(`module.exports = require("node:crypto");`);
 
@@ -167,7 +171,7 @@ describe("nodeBuiltinsPlugin", () => {
 	});
 });
 
-describe("opentelemetryFallbackPlugin", () => {
+describe("opentelemetryFallbackPlugin", { timeout: SPAWN_TIMEOUT_MS }, () => {
 	// The module of Next.js requiring `@opentelemetry/api`.
 	const tracer = "next/dist/server/lib/trace/tracer.js";
 	// The entry points `@opentelemetry/api` declares.
@@ -341,5 +345,69 @@ describe("getMiddlewareChunks", () => {
 		writeFiles(["output/.next/server/chunks/1.js"]);
 
 		expect(getChunks(["chunks/1.js", "chunks/2.js"])).toEqual(["chunks/1.js"]);
+	});
+});
+
+describe("getNodeMiddlewareResolveOptions", () => {
+	let dir: string;
+
+	beforeEach(() => {
+		dir = mkdtempSync(path.join(tmpdir(), "node-middleware-externals-"));
+		// A package whose `workerd` build imports `cloudflare:*` modules, as `postgres` 4 does.
+		const files: Record<string, string> = {
+			"node_modules/pg-like/package.json": JSON.stringify({
+				name: "pg-like",
+				exports: { ".": { workerd: "./cf.js", default: "./node.js" } },
+			}),
+			"node_modules/pg-like/cf.js": `import { connect } from "cloudflare:sockets"; export const sockets = () => import("cloudflare:workers"); export { connect };`,
+			"node_modules/pg-like/node.js": `export const connect = () => "node";`,
+		};
+		for (const [file, contents] of Object.entries(files)) {
+			mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+			writeFileSync(path.join(dir, file), contents);
+		}
+	});
+
+	afterEach(() => {
+		rmSync(dir, { recursive: true, force: true });
+	});
+
+	/**
+	 * Bundles a module importing `pg-like` with the resolution options `bundleNodeMiddleware` uses.
+	 *
+	 * @param options The resolution options, see {@link getNodeMiddlewareResolveOptions}.
+	 * @returns The bundled output.
+	 */
+	async function bundlePackage(options: BuildOptions): Promise<string> {
+		const result = await build({
+			stdin: { contents: `export * from "pg-like";`, resolveDir: dir },
+			bundle: true,
+			format: "esm",
+			write: false,
+			logLevel: "silent",
+			...options,
+		});
+		return result.outputFiles![0]!.text;
+	}
+
+	// See https://github.com/opennextjs/opennextjs-cloudflare/issues/1487
+	test("leaves the cloudflare: imports of a package's workerd build to wrangler", async () => {
+		const bundled = await bundlePackage(getNodeMiddlewareResolveOptions(true));
+
+		expect(bundled).toContain(`from "cloudflare:sockets"`);
+		expect(bundled).toContain(`import("cloudflare:workers")`);
+	});
+
+	test("esbuild can not resolve the cloudflare: imports when they are not external", async () => {
+		const options = { ...getNodeMiddlewareResolveOptions(true), external: [] };
+
+		await expect(bundlePackage(options)).rejects.toThrow(/Could not resolve "cloudflare:sockets"/);
+	});
+
+	test("resolves the Node.js build of the packages without the workerd condition", async () => {
+		const bundled = await bundlePackage(getNodeMiddlewareResolveOptions(false));
+
+		expect(bundled).toContain(`"node"`);
+		expect(bundled).not.toContain("cloudflare:");
 	});
 });

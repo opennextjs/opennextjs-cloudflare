@@ -18,7 +18,6 @@ import type { IncrementalCache, TagCache } from "@opennextjs/aws/types/overrides
 import { globSync } from "glob";
 import { tqdm } from "ts-tqdm";
 import type { Unstable_Config as WranglerConfig } from "wrangler";
-import { unstable_startWorker } from "wrangler";
 import type yargs from "yargs";
 
 import {
@@ -42,6 +41,7 @@ import {
 } from "../../api/overrides/tag-cache/d1-next-tag-cache.js";
 import { ensureR2Bucket } from "../utils/ensure-r2-bucket.js";
 import { normalizePath } from "../utils/normalize-path.js";
+import { MIN_WRANGLER_COMPATIBILITY_DATE } from "../utils/wrangler-version.js";
 import type { R2Response } from "../workers/r2-cache-types.js";
 import { getEnvFromPlatformProxy, quoteShellMeta, type WorkerEnvVar } from "./utils/helpers.js";
 import type { WranglerTarget } from "./utils/run-wrangler.js";
@@ -303,13 +303,15 @@ async function populateR2IncrementalCache(
 		}
 	}
 
+	const { unstable_startWorker } = await import("wrangler");
+
 	// Start a local worker and proxy it to the Cloudflare network when remote mode is enabled.
 	const worker = await unstable_startWorker({
 		name: "open-next-cache-populate",
 		// Prevent it from discovering the project's wrangler config and leaking unrelated bindings.
 		config: "",
 		entrypoint: handlerPath,
-		compatibilityDate: "2026-01-01",
+		compatibilityDate: MIN_WRANGLER_COMPATIBILITY_DATE,
 		bindings: {
 			R2: {
 				type: "r2_bucket",
