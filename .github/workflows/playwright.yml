@@ -28,8 +28,8 @@ jobs:
             build: build:worker
             e2e: e2e
             browsers: chromium
-          - name: webpack (app-pages-router, pages-router, experimental)
-            filter: --filter app-pages-router --filter pages-router --filter experimental
+          - name: webpack (app-pages-router, pages-router, cache-components)
+            filter: --filter app-pages-router --filter pages-router --filter cache-components
             build: build:worker
             e2e: e2e
             browsers: chromium
@@ -47,7 +47,7 @@ jobs:
           - name: webpack (others)
             filter: >-
               --filter "./examples/**"
-              --filter "!app-router" --filter "!app-pages-router" --filter "!pages-router" --filter "!experimental"
+              --filter "!app-router" --filter "!app-pages-router" --filter "!pages-router" --filter "!cache-components"
               --filter "!./examples/overrides/*" --filter "!./examples/bugs/*"
               --filter "!create-next-app" --filter "!middleware"
             build: build:worker

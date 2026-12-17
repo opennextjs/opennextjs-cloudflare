@@ -11,6 +11,8 @@
 
 import type { OnResolveResult, PluginBuild } from "esbuild";
 
+import { getModuleNotFoundCode } from "../../utils/module-not-found.js";
+
 export function handleOptionalDependencies(dependencies: string[]) {
 	// Regex matching either a full module ("module") or a prefix ("module/...")
 	const filter = new RegExp(
@@ -58,7 +60,7 @@ export function handleOptionalDependencies(dependencies: string[]) {
 			// `react-dom/server.browser` for React 18, and rethrows any other error.
 			build.onLoad({ filter: /.*/, namespace: nsMissingDependency }, ({ pluginData }) => {
 				return {
-					contents: `const error = new Error('Missing optional dependency "${pluginData.name}"'); error.code = "MODULE_NOT_FOUND"; throw error;`,
+					contents: getModuleNotFoundCode(`Missing optional dependency "${pluginData.name}"`),
 				};
 			});
 		},
