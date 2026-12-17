@@ -40,6 +40,18 @@ interface CodeCustomization {
 	additionalPlugins?: (contentUpdater: ContentUpdater) => Plugin[];
 }
 
+/**
+ * Builds the key of a route discovered in `.next/server`, in the format used by the `routes` of the
+ * OpenNext `functions` config (i.e. with `/` separators, whatever the platform is).
+ *
+ * @param prefix `app` or `pages`
+ * @param relativePath Path of the route file relative to `.next/server/<prefix>`, with platform separators
+ * @returns The route key, i.e. `app/blog/[slug]/page`
+ */
+export function getRouteKey(prefix: "app" | "pages", relativePath: string): string {
+	return `${prefix}/${normalizePath(relativePath).replace(/\.js$/, "")}`;
+}
+
 export async function createServerBundle(
 	options: buildHelper.BuildOptions,
 	codeCustomization?: CodeCustomization
@@ -89,7 +101,7 @@ export async function createServerBundle(
 			appPath,
 			({ relativePath }) => relativePath.endsWith("page.js") || relativePath.endsWith("route.js"),
 			({ relativePath }) => {
-				const route = `app/${relativePath.replace(/\.js$/, "")}`;
+				const route = getRouteKey("app", relativePath);
 				if (!foundRoutes.has(route)) {
 					remainingRoutes.add(route);
 				}
@@ -104,7 +116,7 @@ export async function createServerBundle(
 			pagePath,
 			({ relativePath }) => relativePath.endsWith(".js"),
 			({ relativePath }) => {
-				const route = `pages/${relativePath.replace(/\.js$/, "")}`;
+				const route = getRouteKey("pages", relativePath);
 				if (!foundRoutes.has(route)) {
 					remainingRoutes.add(route);
 				}
