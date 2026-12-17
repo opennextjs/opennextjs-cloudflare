@@ -1,11 +1,88 @@
-import { describe, expect, test } from "vitest";
+import { join } from "node:path";
+
+import type { BuildOptions } from "@opennextjs/aws/build/helper.js";
+import { patchCode } from "@opennextjs/aws/build/patch/astCodePatcher.js";
+import mockFs from "mock-fs";
+import { afterEach, describe, expect, test } from "vitest";
 
 import {
 	type FactoredObject,
 	factorManifestValues,
 	factorObjectValues,
+	getEvalManifestRule,
 	getOrCreateVarName,
 } from "./load-manifest.js";
+
+describe("getEvalManifestRule", () => {
+	afterEach(() => mockFs.restore());
+
+	const buildOpts = {
+		outputDir: "/out",
+		monorepoRoot: "/app",
+		appBuildOutputPath: "/app",
+	} as BuildOptions;
+	const appDir = "/out/server-functions/default/.next/server/app";
+
+	const clientModules = JSON.stringify({ "/app/src/components/Button.tsx": { id: "1", chunks: [] } });
+	const rscModuleMapping = JSON.stringify({ "1": { "*": { id: "2", name: "*", chunks: [] } } });
+	const edgeRscModuleMapping = JSON.stringify({ "3": { "*": { id: "4", name: "*", chunks: [] } } });
+
+	// Shape emitted by Next.js for every app route, pages and route handlers alike.
+	const makeManifest = (key: string) =>
+		`globalThis.__RSC_MANIFEST=(globalThis.__RSC_MANIFEST||{});globalThis.__RSC_MANIFEST["${key}"]={"clientModules":${clientModules},"rscModuleMapping":${rscModuleMapping},"edgeRscModuleMapping":${edgeRscModuleMapping}};`;
+
+	test("factors page and route handler manifests into shared variables", async () => {
+		mockFs({
+			[join(appDir, "page_client-reference-manifest.js")]: makeManifest("/page"),
+			[join(appDir, "api/a/route_client-reference-manifest.js")]: makeManifest("/api/a/route"),
+			[join(appDir, "api/b/route_client-reference-manifest.js")]: makeManifest("/api/b/route"),
+		});
+
+		const { fix } = await getEvalManifestRule(buildOpts);
+		mockFs.restore();
+
+		expect(fix).not.toContain("require(");
+		for (const value of [clientModules, rscModuleMapping, edgeRscModuleMapping]) {
+			// Each shared section is declared once and referenced by every manifest.
+			expect(fix?.split(value)).toHaveLength(2);
+		}
+		for (const key of ["/page", "/api/a/route", "/api/b/route"]) {
+			expect(fix).toContain(`globalThis.__RSC_MANIFEST["${key}"]={"clientModules": v`);
+		}
+	});
+
+	test("generated evalManifest returns the original manifests", async () => {
+		// A manifest that does not have the expected shape is inlined as-is.
+		const unexpected = `globalThis.__RSC_MANIFEST=(globalThis.__RSC_MANIFEST||{});Object.assign(globalThis.__RSC_MANIFEST,{"/other/page":{"clientModules":${clientModules}}});`;
+		const manifests = {
+			"page_client-reference-manifest.js": makeManifest("/page"),
+			"api/a/route_client-reference-manifest.js": makeManifest("/api/a/route"),
+			"other/page_client-reference-manifest.js": unexpected,
+		};
+		mockFs(Object.fromEntries(Object.entries(manifests).map(([path, code]) => [join(appDir, path), code])));
+
+		const rule = await getEvalManifestRule(buildOpts);
+		mockFs.restore();
+		const code = patchCode("function evalManifest(path, args) {}", rule);
+		const evalManifest = new Function(`${code}\nreturn evalManifest;`)() as (path: string) => unknown;
+
+		try {
+			for (const [path, manifest] of Object.entries(manifests)) {
+				globalThis.__RSC_MANIFEST = {};
+				new Function(manifest)();
+				const expected = globalThis.__RSC_MANIFEST;
+				globalThis.__RSC_MANIFEST = {};
+				expect(evalManifest(join(appDir, path))).toEqual({ __RSC_MANIFEST: expected });
+			}
+			expect(evalManifest(join(appDir, "missing/route_client-reference-manifest.js"))).toEqual({
+				__RSC_MANIFEST: {},
+			});
+			expect(() => evalManifest("/unexpected.js")).toThrow("Unexpected evalManifest(/unexpected.js) call!");
+		} finally {
+			delete globalThis.__RSC_MANIFEST;
+		}
+	});
+});
 
 describe("getOrCreateVarName", () => {
 	test("returns a variable name starting with 'v' followed by a 3-char prefix", () => {

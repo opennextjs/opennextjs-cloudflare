@@ -181,11 +181,13 @@ async function readManifestAsStringLiteral(path: string): Promise<string> {
  *
  * `evalManifest` reads and evaluates the `*_client-reference-manifest.js` files at
  * runtime, which is not supported by workerd. The replacement returns the
- * `__RSC_MANIFEST` entry for the requested path:
- * - `page_client-reference-manifest.js` contents are inlined, with eligible large
- *   values lifted into top-level variables so identical values can share a declaration
- *   (see `factorManifestValues` and `factorObjectValues`),
- * - other manifests are loaded via `require` so they get bundled.
+ * `__RSC_MANIFEST` entry for the requested path.
+ *
+ * Manifest contents (pages, route handlers, ...) are inlined, with eligible large
+ * values lifted into top-level variables so identical values can share a declaration
+ * (see `factorManifestValues` and `factorObjectValues`). Every manifest lists the
+ * client modules of the whole app, so without factoring the Worker size would grow
+ * with (number of routes) x (number of client modules).
  *
  * Paths are matched longest first to avoid suffix collisions. A missing
  * client reference manifest resolves to an empty `__RSC_MANIFEST` (it is optional
@@ -195,7 +197,7 @@ async function readManifestAsStringLiteral(path: string): Promise<string> {
  * @returns The rule replacing `evalManifest` and declaring the factored variables.
  * @throws If a manifest can not be read.
  */
-async function getEvalManifestRule(buildOpts: BuildOptions): Promise<RuleConfig> {
+export async function getEvalManifestRule(buildOpts: BuildOptions): Promise<RuleConfig> {
 	const { outputDir } = buildOpts;
 
 	const baseDir = join(outputDir, "server-functions/default", getPackagePath(buildOpts), ".next");
@@ -213,12 +215,10 @@ async function getEvalManifestRule(buildOpts: BuildOptions): Promise<RuleConfig>
 	const prefixMap = new Map<string, string>();
 
 	for (const path of manifestPaths) {
-		if (path.endsWith("page_client-reference-manifest.js")) {
-			// `page_client-reference-manifest.js` files could contain large repeated values.
-			// Factor out large values into separate variables to reduce the overall size of the generated code.
-			const manifest = await readFile(path, "utf-8");
-			factoredManifest.set(path, factorManifestValues(manifest, factoredObjects, prefixMap));
-		}
+		// Client reference manifests could contain large repeated values.
+		// Factor out large values into separate variables to reduce the overall size of the generated code.
+		const manifest = await readFile(path, "utf-8");
+		factoredManifest.set(path, factorManifestValues(manifest, factoredObjects, prefixMap));
 	}
 
 	// Map of factored values in an object
@@ -240,14 +240,7 @@ async function getEvalManifestRule(buildOpts: BuildOptions): Promise<RuleConfig>
 		// preventing suffix collisions in the `.endsWith()` chain (see #1156).
 		.toSorted((a, b) => b.length - a.length)
 		.map((path) => {
-			let manifest: string;
-
-			if (factoredManifest.has(path)) {
-				manifest = factoredManifest.get(path)!;
-			} else {
-				manifest = `require(${JSON.stringify(path)});`;
-			}
-
+			const manifest = factoredManifest.get(path)!;
 			const endsWith = normalizePath(relative(baseDir, path));
 			const key = normalizePath("/" + relative(appDir, path)).replace("_client-reference-manifest.js", "");
 			return `
@@ -304,6 +297,7 @@ const factoredManifestKeys = [
 	"ssrModuleMapping",
 	"edgeSSRModuleMapping",
 	"rscModuleMapping",
+	"edgeRscModuleMapping",
 	"entryCSSFiles",
 	"entryJSFiles",
 ];
