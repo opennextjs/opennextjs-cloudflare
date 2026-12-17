@@ -12,13 +12,34 @@ export function middleware(request: NextRequest) {
 		url.pathname = pathname.replace(/^\/rewrite-client-path/, "/rewrite-code-path");
 		return NextResponse.rewrite(url);
 	}
+
+	// For: cache-control.test.ts (`trailingSlash` is enabled)
+	if (pathname === "/cache-control-middleware/ssr/") {
+		return NextResponse.next({
+			headers: { "cache-control": "public, s-maxage=300" },
+		});
+	}
+	if (pathname === "/cache-control-middleware/gate/") {
+		return NextResponse.next({
+			headers: { "cache-control": "private, no-store" },
+		});
+	}
+
 	return NextResponse.next({
 		headers: {
 			"x-from-middleware": "true",
+			"x-test-pathname": pathname,
+			"x-middleware-locale": request.nextUrl.locale,
 		},
 	});
 }
 
 export const config = {
-	matcher: ["/", "/rewrite-client-path/:path*"],
+	matcher: [
+		"/",
+		"/ssr",
+		"/rewrite-client-path/:path*",
+		"/revalidate/:path*",
+		"/cache-control-middleware/:path*",
+	],
 };

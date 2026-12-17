@@ -30,6 +30,7 @@ import { patchModuleLoadingSignal } from "../patches/plugins/module-loading.js";
 import { patchResRevalidate } from "../patches/plugins/res-revalidate.js";
 import { patchTurbopackRuntime } from "../patches/plugins/turbopack.js";
 import { patchUseCacheIO } from "../patches/plugins/use-cache.js";
+import { patchUseCacheCrossRequestDedupe } from "../patches/plugins/use-cache-dedupe.js";
 
 interface CodeCustomization {
 	// These patches are meant to apply on user and next generated code
@@ -196,15 +197,18 @@ async function generateBundle(
 		awsPatches.patchFetchCacheSetMissingWaitUntil,
 		awsPatches.patchFetchCacheForISR,
 		awsPatches.patchUnstableCacheForISR,
+		awsPatches.patchIncrementalCacheForISR,
 		awsPatches.patchUseCacheForISR,
 		awsPatches.patchNextServer,
 		awsPatches.getEnvVarsPatch(options),
 		awsPatches.patchBackgroundRevalidation,
 		awsPatches.patchNodeEnvironment,
+		awsPatches.patchForwardedActionPath,
 		// Cloudflare specific patches
 		patchModuleLoadingSignal,
 		patchResRevalidate,
 		patchUseCacheIO,
+		patchUseCacheCrossRequestDedupe,
 		patchTurbopackRuntime,
 		...additionalCodePatches,
 	]);

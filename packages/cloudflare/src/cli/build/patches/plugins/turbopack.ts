@@ -7,12 +7,20 @@ import { getCrossPlatformPathRegex } from "@opennextjs/aws/utils/regex.js";
 
 import { normalizePath } from "../../../utils/normalize-path.js";
 
+/**
+ * Replace the dynamic chunk `require`s of the Turbopack runtime with a call to the generated
+ * `requireInlinedChunk` (see {@link inlineChunksFn}).
+ *
+ * The generated function must not be named `requireChunk`: Next.js 16.5 declares a
+ * `requireChunk(chunkPath, sourceModuleId)` in the runtime, which also installs the module
+ * factories of the chunk. A second declaration with the same name would shadow it.
+ */
 const inlineChunksRule = `
 rule:
   kind: call_expression
   pattern: require(resolved)
 fix:
-  requireChunk(chunkPath)
+  requireInlinedChunk(chunkPath)
 `;
 
 /**
@@ -65,25 +73,32 @@ fix: |-
  *
  * The emitted code is minified, so the rule matches on the shape of the helper rather than on its
  * name: an async function taking the chunk path as its only parameter and returning the result of
- * `WebAssembly.compileStreaming(...)`.
+ * `WebAssembly.compileStreaming(...)`. Only the body is replaced because Next.js 16.3 and 16.4 emit
+ * a function declaration while Next.js 16.5 emits an anonymous function expression.
  *
  * See https://github.com/opennextjs/opennextjs-cloudflare/issues/1342
  */
 export const replaceCompileModuleRule = `
 rule:
-  all:
-    - pattern:
-        context: async function $NAME($PATH) { $$$BODY }
-        selector: function_declaration
-    - has:
-        field: body
-        has:
-          kind: return_statement
-          has:
-            pattern: WebAssembly.compileStreaming($$$)
-            stopBy: end
+  kind: statement_block
+  inside:
+    field: body
+    any:
+      - kind: function_declaration
+      - kind: function_expression
+    regex: ^async
+    has:
+      field: parameters
+      pattern:
+        context: function f($PATH) {}
+        selector: formal_parameters
+  has:
+    kind: return_statement
+    has:
+      pattern: WebAssembly.compileStreaming($$$)
+      stopBy: end
 fix: |-
-  async function $NAME($PATH) {
+  {
     return loadWasmChunk($PATH);
   }
 `;
@@ -95,24 +110,30 @@ fix: |-
  * `WebAssembly.instantiateStreaming` is not supported by workerd either, so the chunk is loaded
  * with the generated `loadWasmChunk` and instantiated with the synchronous `WebAssembly.instantiate`.
  *
- * The rule matches an async function taking the chunk path and the imports as parameters, and
- * declaring a variable from the result of `WebAssembly.instantiateStreaming(...)`.
+ * The rule matches the body of an async function taking the chunk path and the imports as parameters,
+ * and declaring a variable from the result of `WebAssembly.instantiateStreaming(...)`.
  */
 export const replaceInstantiateModuleRule = `
 rule:
-  all:
-    - pattern:
-        context: async function $NAME($PATH, $IMPORTS) { $$$BODY }
-        selector: function_declaration
-    - has:
-        field: body
-        has:
-          kind: lexical_declaration
-          has:
-            pattern: WebAssembly.instantiateStreaming($$$)
-            stopBy: end
+  kind: statement_block
+  inside:
+    field: body
+    any:
+      - kind: function_declaration
+      - kind: function_expression
+    regex: ^async
+    has:
+      field: parameters
+      pattern:
+        context: function f($PATH, $IMPORTS) {}
+        selector: formal_parameters
+  has:
+    kind: lexical_declaration
+    has:
+      pattern: WebAssembly.instantiateStreaming($$$)
+      stopBy: end
 fix: |-
-  async function $NAME($PATH, $IMPORTS) {
+  {
     const module = await loadWasmChunk($PATH);
     const { exports } = await WebAssembly.instantiate(module, $IMPORTS);
     return exports;
@@ -458,11 +479,18 @@ function getInlinableChunks(tracedFiles: string[]): string[] {
 	return Array.from(chunks);
 }
 
+/**
+ * Generate a `requireInlinedChunk` function that maps a `.next`-relative chunk path to a
+ * statically-requirable chunk.
+ *
+ * @param tracedFiles The files traced by Next.js.
+ * @returns The code of the `requireInlinedChunk` function.
+ */
 function inlineChunksFn(tracedFiles: string[]) {
 	// From the outputs, we extract every chunks
 	const chunks = getInlinableChunks(tracedFiles);
 	return `
-  function requireChunk(chunkPath) {
+  function requireInlinedChunk(chunkPath) {
     switch(chunkPath) {
 ${chunks
 	.map(

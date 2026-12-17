@@ -1,8 +1,12 @@
 import * as buildHelper from "@opennextjs/aws/build/helper.js";
 import logger from "@opennextjs/aws/logger.js";
 
+import { MIN_WRANGLER_VERSION } from "./wrangler-version.js";
+
 /**
  * Validates that the Next.js version is supported and checks wrangler compatibility.
+ *
+ * Logs a warning when the installed wrangler is older than `MIN_WRANGLER_VERSION`.
  *
  * Note: this function assumes that wrangler is installed.
  *
@@ -20,14 +24,9 @@ export async function ensureNextjsVersionSupported({
 		default: { version: wranglerVersion },
 	} = await import("wrangler/package.json", { with: { type: "json" } });
 
-	// We need a version of workerd that has a fix for setImmediate for Next.js 16.1+
-	// See:
-	// - https://github.com/cloudflare/workerd/pull/5869
-	// - https://github.com/opennextjs/opennextjs-cloudflare/issues/1049
-	if (
-		buildHelper.compareSemver(nextVersion, ">=", "16.1.0") &&
-		buildHelper.compareSemver(wranglerVersion, "<", "4.59.2")
-	) {
-		logger.warn(`Next.js 16.1+ requires wrangler 4.59.2 or greater (${wranglerVersion} detected).`);
+	if (buildHelper.compareSemver(wranglerVersion, "<", MIN_WRANGLER_VERSION)) {
+		logger.warn(
+			`@opennextjs/cloudflare requires wrangler ${MIN_WRANGLER_VERSION} or greater (${wranglerVersion} detected).`
+		);
 	}
 }

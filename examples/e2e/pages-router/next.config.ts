@@ -18,6 +18,15 @@ const nextConfig: NextConfig = {
 	 * @return The application header definitions
 	 */
 	headers: async () => [
+		// For: cache-control.test.ts
+		{
+			source: "/cache-control/:path*",
+			headers: [{ key: "Cache-Control", value: "public, s-maxage=600" }],
+		},
+		{
+			source: "/api/cache-control/private",
+			headers: [{ key: "Cache-Control", value: "public, s-maxage=600" }],
+		},
 		{
 			source: "/",
 			headers: [
@@ -130,6 +139,18 @@ const nextConfig: NextConfig = {
 					value: "(?<value>.*)",
 				},
 			],
+		},
+		// A rule is evaluated against the result of the previous ones until the path resolves.
+		// `/fallback/[slug]` is a `fallback: false` page.
+		{ source: "/rewrite-chain-prerendered", destination: "/fallback/fallback" },
+		{
+			source: "/rewrite-chain-not-prerendered",
+			destination: "/fallback/not-prerendered",
+		},
+		{
+			source: "/fallback/:slug",
+			destination: "/ssr",
+			has: [{ type: "query", key: "rewrite-chain-test" }],
 		},
 	],
 	/**

@@ -1,5 +1,253 @@
 # @opennextjs/cloudflare
 
+## 1.21.1
+
+### Patch Changes
+
+- [#1560](https://github.com/opennextjs/opennextjs-cloudflare/pull/1560) [`1c01aee`](https://github.com/opennextjs/opennextjs-cloudflare/commit/1c01aee0be2eec4efd8615fcb307574085182994) Thanks [@vicb](https://github.com/vicb)! - chore: bump `@opennextjs/aws` to 4.3.1
+
+  See details at <https://github.com/opennextjs/opennextjs-aws/releases/tag/v4.3.1>
+
+  - With `trailingSlash`, route a data request (`/_next/data/<buildId>/<path>.json`) with the pathname of its route, including the trailing slash, so the middleware sees the same pathname as for the page. Redirect a path whose last segment looks like a file to remove its trailing slash (`/docs/v1.2/` → `/docs/v1.2`), as Next.js does.
+  - Keep a private `Cache-Control` (`private`, `no-store`, `no-cache`) set by a page or route over the middleware and `next.config` headers, so a per-user response is not cached by a CDN.
+  - With `i18n`, route a path without a locale with the default locale instead of the visitor's preferred locale, as Next.js does. The preferred locale is only used to redirect `/`.
+  - Decode the percent-encoded unreserved characters of the pathname (`A-Z a-z 0-9 - . _ ~`) before routing, so a middleware check on `/docs/secret` also applies to `/docs/s%65cret`. The middleware now sees the decoded pathname (`request.nextUrl.pathname` is `/docs/secret`), and an encoded spelling of a static path selects that route (`/%61bout` serves `/about`).
+  - Respect `headersAndCookiesPriority` on cache-interception results.
+  - Render the app's 404 page for a Pages Router `notFound: true` result instead of a bare `This page could not be found` body.
+
+- [#1560](https://github.com/opennextjs/opennextjs-cloudflare/pull/1560) [`1c01aee`](https://github.com/opennextjs/opennextjs-cloudflare/commit/1c01aee0be2eec4efd8615fcb307574085182994) Thanks [@vicb](https://github.com/vicb)! - chore: require Next.js 15.5.31 or 16.5.2
+
+  Raise the supported Next.js version floor to 15.5.31 and 16.5.2 to include the fixes from
+  [the Next.js security release on Dec 15](https://nextjs.org/blog/december-2026-security-release).
+
+  There is no patched 16.4.x release: Next.js 16.4 users need to upgrade to 16.5.2.
+
+## 1.21.0
+
+### Minor Changes
+
+- [#1547](https://github.com/opennextjs/opennextjs-cloudflare/pull/1547) [`a856711`](https://github.com/opennextjs/opennextjs-cloudflare/commit/a85671132e286225a22540ca0df163d859344296) Thanks [@vicb](https://github.com/vicb)! - chore: bump `@opennextjs/aws` to 4.3.0
+
+  See details at <https://github.com/opennextjs/opennextjs-aws/releases/tag/v4.3.0>
+
+  - Cache the 404 of a Pages Router `getStaticProps` returning `notFound: true`. Return `revalidate` with `notFound: true` so that a path created later stops being a 404, or set `cachePagesNotFound: false` in `open-next.config.ts` to keep the previous behavior. Custom incremental caches that inspect the entry `type` must handle the new `"notFound"` type.
+  - Apply every matching `afterFiles` and `fallback` rewrite, like Next.js.
+  - Revalidate stale PPR pages in the background.
+  - Keep the status code of a middleware `NextResponse.next()` response, and redirect when it has a redirect status and a `location` header.
+  - Require the preview mode id to treat a request as an ISR revalidation.
+  - Ignore a malformed `Accept-Language` header instead of failing the request.
+
+### Patch Changes
+
+- [#1545](https://github.com/opennextjs/opennextjs-cloudflare/pull/1545) [`703f145`](https://github.com/opennextjs/opennextjs-cloudflare/commit/703f145edb8f2f15e90c31801cc44e339af41f01) Thanks [@vicb](https://github.com/vicb)! - chore: require wrangler 4.160.1 and default to the 2026-11-10 compatibility date
+
+- [#1538](https://github.com/opennextjs/opennextjs-cloudflare/pull/1538) [`e6ce9f0`](https://github.com/opennextjs/opennextjs-cloudflare/commit/e6ce9f0c1ac1fcc5c81174f8c52aee167a839751) Thanks [@ahmed-abdelkafi](https://github.com/ahmed-abdelkafi)! - chore: replace the `cloudflare` SDK with a small fetch helper
+
+  This removes the deprecation warning for `node-domexception` when installing the adapter.
+
+- [#1546](https://github.com/opennextjs/opennextjs-cloudflare/pull/1546) [`1912ce0`](https://github.com/opennextjs/opennextjs-cloudflare/commit/1912ce03f162c90a1ca8e35d570e1333b0c32441) Thanks [@parth-access](https://github.com/parth-access)! - fix: count the revalidation of a PPR page as a success in the Durable Object and memory queues
+
+  Revalidating a stale page that uses Partial Prerendering (PPR) was reported as a failure: the Durable Object queue logged "The revalidation for ... cannot be done. This error should never happen." and revalidated the page again on the next request, and the memory queue logged "Revalidation failed for ...". These revalidations are now counted as successful.
+
+- [#1537](https://github.com/opennextjs/opennextjs-cloudflare/pull/1537) [`039bb22`](https://github.com/opennextjs/opennextjs-cloudflare/commit/039bb221aa8754e078a374d62a42b7e51efbea50) Thanks [@Misyuk-T](https://github.com/Misyuk-T)! - fix: do not delay a failed revalidation of the Durable Object queue until another route's retry
+
+  With the Durable Object queue (`DOQueueHandler`), a failed revalidation was not retried at its own retry time when an alarm for another route's longer backoff was already set: it waited for that alarm. The alarm is now moved earlier when needed, and an overdue route (one that becomes due while the alarm retries other routes, or one restored after a restart) is retried right away instead of waiting an extra retry interval. The alarm also no longer retries the earliest route that is not due yet. That early retry ignored the route's backoff and counted toward `maxRetries` when it failed.
+
+- [#1544](https://github.com/opennextjs/opennextjs-cloudflare/pull/1544) [`9f20acb`](https://github.com/opennextjs/opennextjs-cloudflare/commit/9f20acb7bb031367166ad11d535c96cafaea0880) Thanks [@vicb](https://github.com/vicb)! - fix: shim the `next/dist/server/require-hook` import added in Next.js 16
+
+  Next.js 16 also loads its require hook as `next/dist/server/require-hook`, which the shim silently stopped matching, so the hook was bundled again and patched `Module.prototype.require` at runtime. Both imports are now shimmed, as on Next.js 15.
+
+- [#1532](https://github.com/opennextjs/opennextjs-cloudflare/pull/1532) [`ef347b5`](https://github.com/opennextjs/opennextjs-cloudflare/commit/ef347b55bebd3884ab9dc3fa62d0cf63129c2184) Thanks [@artunerol](https://github.com/artunerol)! - fix: prevent concurrent `"use cache"` requests from hanging on Next.js 16.3+
+
+  Since Next.js 16.3, a request that misses a `"use cache"` entry while another request is filling it waits for that fill, including its cache write. On Workers, that I/O belongs to the first request: once the first request ends, the waiting requests can hang ("The Workers runtime canceled this request because it detected that your Worker's code had hung" / "This promise was created by a request that has since ended") or only render the Suspense fallback.
+
+  Requests no longer wait on each other: when several requests miss the same entry at the same time, each one now runs the cached function and writes the entry, as before Next.js 16.3. Deduplication within a single request is unchanged.
+
+## 1.20.20
+
+### Patch Changes
+
+- [#1535](https://github.com/opennextjs/opennextjs-cloudflare/pull/1535) [`6abad6a`](https://github.com/opennextjs/opennextjs-cloudflare/commit/6abad6ab43d3907e6193d9ba502642f2a2179b43) Thanks [@vicb](https://github.com/vicb)! - chore: bump `@opennextjs/aws` to 4.2.2
+
+  See details at <https://github.com/opennextjs/opennextjs-aws/releases/tag/v4.2.2>
+
+  - Match `redirects` and `headers` case-insensitively.
+  - Serve the 404 page for the paths that a `fallback: false` route does not prerender with a `basePath`.
+  - Run Server Actions forwarded to a dynamic route.
+  - Keep the `use cache`, `fetch` and `unstable_cache` entries during an ISR revalidation (including with Next.js 16.5).
+
+- [#1525](https://github.com/opennextjs/opennextjs-cloudflare/pull/1525) [`002974d`](https://github.com/opennextjs/opennextjs-cloudflare/commit/002974d442c7a75bd94cc4f59980e108ea369320) Thanks [@ahmed-abdelkafi](https://github.com/ahmed-abdelkafi)! - fix: serve the current version when skew protection receives a deployment id such as `constructor`
+
+  Requests with a deployment id such as `constructor` or `toString` failed with "TypeError: version.split is not a function" instead of being served the current version.
+
+- [#1511](https://github.com/opennextjs/opennextjs-cloudflare/pull/1511) [`499bba2`](https://github.com/opennextjs/opennextjs-cloudflare/commit/499bba2e0488d410ef7f096a3da62bb832e3f791) Thanks [@vicb](https://github.com/vicb)! - fix: run Server Actions forwarded to a dynamic route
+
+  A Server Action posted to a page that does not bundle it (i.e. called from an effect cleanup after a client navigation) is forwarded by Next to the page that does. Since 1.20.16, it failed with "Failed to find Server Action" when that page is a dynamic route (i.e. `/items/[id]/edit`). The action now runs, including for catch-all routes, routes with `dynamicParams = false` and apps with `trailingSlash: true`.
+
+  Middleware sees `_forwarded-action` in the dynamic segments of the forwarded request, where Next.js passes the route pattern (i.e. `[id]`).
+
+- [#1276](https://github.com/opennextjs/opennextjs-cloudflare/pull/1276) [`1dcae40`](https://github.com/opennextjs/opennextjs-cloudflare/commit/1dcae405301b7df2979667a5b98d44f54d5cf97e) Thanks [@spokodev](https://github.com/spokodev)! - fix: ignore repeated `initOpenNextCloudflareForDev` calls with a warning
+
+  Calling `initOpenNextCloudflareForDev` more than once in the Next.js config file made `next dev` crash with `SQLite failed; database is locked: SQLITE_BUSY` and `The Workers runtime failed to start`. Only the first call is now used, subsequent calls log a warning and are ignored.
+
+- [#1533](https://github.com/opennextjs/opennextjs-cloudflare/pull/1533) [`ddf6463`](https://github.com/opennextjs/opennextjs-cloudflare/commit/ddf64635878002226bc65cddd2651cda12b95e3f) Thanks [@vicb](https://github.com/vicb)! - fix: keep the `fetch` and `unstable_cache` entries during an ISR revalidation with Next.js 16.5
+
+  Next.js 16.5 moved the on-demand revalidation check from the `fetch` and `unstable_cache` call sites to `IncrementalCache#get`, so every ISR revalidation regenerated those entries.
+  The `patchIncrementalCacheForISR` patch from `@opennextjs/aws` 4.2.2 is now applied to the server bundle.
+
+  See <https://github.com/opennextjs/opennextjs-aws/pull/1384> and <https://github.com/opennextjs/opennextjs-aws/pull/1385>.
+
+- [#1533](https://github.com/opennextjs/opennextjs-cloudflare/pull/1533) [`ddf6463`](https://github.com/opennextjs/opennextjs-cloudflare/commit/ddf64635878002226bc65cddd2651cda12b95e3f) Thanks [@vicb](https://github.com/vicb)! - fix: do not load `functions-config-manifest.json` at runtime with Next.js 16.5
+
+  Next.js 16.5 moved the dynamic `require` of `functions-config-manifest.json` to the new `NextNodeServer#getMiddlewareConfig`, which the adapter did not patch.
+  Every request of an app without an edge middleware failed with a 500:
+
+  ```
+  Error: Dynamic require of "/.next/server/functions-config-manifest.json" is not supported
+  ```
+
+  The method is now stubbed, like `loadNodeMiddleware`. The middleware still runs, outside of the Next.js server.
+
+- [#1533](https://github.com/opennextjs/opennextjs-cloudflare/pull/1533) [`ddf6463`](https://github.com/opennextjs/opennextjs-cloudflare/commit/ddf64635878002226bc65cddd2651cda12b95e3f) Thanks [@vicb](https://github.com/vicb)! - fix: load the chunks of dynamic `import()`s with Next.js 16.5 and Turbopack
+
+  The Turbopack runtime of Next.js 16.5 declares its own `requireChunk`, which installs the module factories of the chunk.
+  The function generated by the adapter to inline the chunks had the same name and shadowed it, so every module loaded through a dynamic `import()` (e.g. in `instrumentation.ts`) failed with:
+
+  ```
+  Module <id> was instantiated because it was required from module <id>, but the module factory is not available.
+  ```
+
+  The generated function is now named `requireInlinedChunk`.
+
+- [#1533](https://github.com/opennextjs/opennextjs-cloudflare/pull/1533) [`ddf6463`](https://github.com/opennextjs/opennextjs-cloudflare/commit/ddf64635878002226bc65cddd2651cda12b95e3f) Thanks [@vicb](https://github.com/vicb)! - fix: patch the Turbopack wasm helpers that Next.js 16.5 emits in the chunks
+
+  Next.js 16.5 emits the wasm helpers (`compileModule` and `instantiate`) as anonymous function expressions instead of function declarations.
+  The patch silently stopped matching, so apps loading wasm with Turbopack (e.g. Prisma 7) failed at runtime with:
+
+  ```
+  TypeError: WebAssembly.compileStreaming is not a function
+  ```
+
+  The patch now replaces the body of the helpers, whatever form they are emitted in.
+
+- [#1440](https://github.com/opennextjs/opennextjs-cloudflare/pull/1440) [`873d2b9`](https://github.com/opennextjs/opennextjs-cloudflare/commit/873d2b901636853b229d48a3ab95c89070f704c3) Thanks [@mathurshubham](https://github.com/mathurshubham)! - fix: render `<Head>` tags from dependencies like `next-seo`
+
+  Since Next.js 15.3, `<Head>` tags rendered by a dependency (e.g. the `<title>`, canonical and `og:` tags from `next-seo`) were missing from the HTML of pages rendered by the Worker, such as `getServerSideProps` pages and ISR fallback paths. Pages pre-rendered at build time were not affected.
+
+- [#1529](https://github.com/opennextjs/opennextjs-cloudflare/pull/1529) [`3cd810b`](https://github.com/opennextjs/opennextjs-cloudflare/commit/3cd810b01c0b56a0c518c5f56e3627e919dce6df) Thanks [@ahmed-abdelkafi](https://github.com/ahmed-abdelkafi)! - fix: accept the `.workers.dev` suffix for `CF_PREVIEW_DOMAIN`
+
+- [#1433](https://github.com/opennextjs/opennextjs-cloudflare/pull/1433) [`80addb0`](https://github.com/opennextjs/opennextjs-cloudflare/commit/80addb008514bebebbdc0a03ac4a209e43bed62b) Thanks [@mathurshubham](https://github.com/mathurshubham)! - fix: support packages with optional native addons
+
+  The build failed when the app used a package loading a Node.js native addon, e.g. `ssh2` (through `cpu-features`), even when the addon is optional. The error was `No loader is configured for ".node" files`, or `Could not resolve "../build/Release/cpufeatures.node"` when the addon was not built (e.g. pnpm skipping the install scripts).
+
+  Native addons can not run on Workers. They are now replaced with a module throwing a `MODULE_NOT_FOUND` error, so packages treating the addon as optional work as if it was not installed. A warning lists each stubbed addon during the build: packages that require the addon fail at runtime.
+
+- [#1502](https://github.com/opennextjs/opennextjs-cloudflare/pull/1502) [`dbe786f`](https://github.com/opennextjs/opennextjs-cloudflare/commit/dbe786fdebc65c2703d27adc02515ad1eb176649) Thanks [@haranishi](https://github.com/haranishi)! - fix: warn when the local revalidation queue is missing its service binding
+
+## 1.20.19
+
+### Patch Changes
+
+- [#1509](https://github.com/opennextjs/opennextjs-cloudflare/pull/1509) [`e664bac`](https://github.com/opennextjs/opennextjs-cloudflare/commit/e664bac6ef1d75b625fff832adf6f78e95e5ff1c) Thanks [@vicb](https://github.com/vicb)! - chore: bump glob to v14 to drop the vulnerable minimatch 10 dependency
+
+  `glob@13` depends on `minimatch@10`, which is affected by GHSA-g3hv-75wg-m249 and has no patched 10.x release. `glob@14` uses `minimatch@11`.
+
+- [#1520](https://github.com/opennextjs/opennextjs-cloudflare/pull/1520) [`5062c28`](https://github.com/opennextjs/opennextjs-cloudflare/commit/5062c2888cbd0921c2abb70060abbd60c36260b2) Thanks [@vicb](https://github.com/vicb)! - chore: bump `@opennextjs/aws` to 4.2.1
+
+  See details at <https://github.com/opennextjs/opennextjs-aws/releases/tag/v4.2.1>
+
+  - Do not skip the middleware and the `next.config` routes for some requests of an app using `i18n`.
+  - Require a path separator after the buildId in `/_next/data` requests.
+  - Respond with a 500 when the body stream errors before its first chunk.
+  - Match the middleware against the normalized pathname.
+
+- [#1519](https://github.com/opennextjs/opennextjs-cloudflare/pull/1519) [`db1bd1c`](https://github.com/opennextjs/opennextjs-cloudflare/commit/db1bd1c1f2af9810a2a7e6a5c364556a1af9b7f2) Thanks [@ahmed-abdelkafi](https://github.com/ahmed-abdelkafi)! - fix: validate `tagCache` instead of `incrementalCache` when checking for a custom tag cache
+
+  A hand-written `open-next.config.ts` with a custom `tagCache` and `incrementalCache: "dummy"` was wrongly rejected with "The `open-next.config.ts` should have a default export like this".
+
+- [#1507](https://github.com/opennextjs/opennextjs-cloudflare/pull/1507) [`cc95230`](https://github.com/opennextjs/opennextjs-cloudflare/commit/cc95230d18428593a5ad70dd0d43894acd923143) Thanks [@vicb](https://github.com/vicb)! - fix: answer requests with a `Cookie` header in the Node.js middleware
+
+  Since 1.20.18, with a `proxy.ts` (or a Node.js runtime `middleware.ts`), every request with a `Cookie` header answered 500 with `TypeError: Cannot read properties of undefined (reading 'parse')`.
+
+  The `@opennextjs/aws` files were no longer bundled as ES modules, and the default import of `cookie@1` was `undefined`.
+
+- [#1517](https://github.com/opennextjs/opennextjs-cloudflare/pull/1517) [`226a45f`](https://github.com/opennextjs/opennextjs-cloudflare/commit/226a45fdc807a7f8ec87ecd29e4b8f1a050ca1de) Thanks [@vicb](https://github.com/vicb)! - fix: do not serve stale entries from the regional cache after `revalidateTag`
+
+  With the regional cache (`withRegionalCache`) and `bypassTagCacheOnCacheHit` (set explicitly, or the default on Next.js < 16 when cache purge is enabled), a page revalidated with `revalidateTag` could keep being served stale until its regional cache entry expired or was purged. This happened on almost every revalidation with `enableCacheInterception`.
+
+## 1.20.18
+
+### Patch Changes
+
+- [#1505](https://github.com/opennextjs/opennextjs-cloudflare/pull/1505) [`2bc929e`](https://github.com/opennextjs/opennextjs-cloudflare/commit/2bc929e45af3d252ddc99c0ee5dbf8bef03239ee) Thanks [@vicb](https://github.com/vicb)! - chore: bump `@opennextjs/aws` to 4.2.0
+
+  See details at <https://github.com/opennextjs/opennextjs-aws/releases/tag/v4.2.0>
+
+  - Honor `dangerous.disableTagCache` when reading `"use cache"` entries.
+  - Queue one revalidation per stale cache entry.
+  - Add an experimental `onTagCacheResult` callback to entries returned by the incremental cache.
+
+- [#1492](https://github.com/opennextjs/opennextjs-cloudflare/pull/1492) [`c41442b`](https://github.com/opennextjs/opennextjs-cloudflare/commit/c41442b5696892947d961bbafc50c0a6b1bf01ef) Thanks [@jorgemoya](https://github.com/jorgemoya)! - perf: read each tag once per request in the sharded Durable Object tag cache
+
+  With `doShardedTagCache`, cached pages could take up to about a second longer to render, mostly on low-traffic sites. Every cached `fetch` or `"use cache"` entry on a page checked its tags separately, so the same tags were read from the Durable Objects many times per render.
+
+  Each tag is now read once per request, which cuts Durable Object reads, and their cost, on pages with many cached entries.
+
+- [#1498](https://github.com/opennextjs/opennextjs-cloudflare/pull/1498) [`2fd94f6`](https://github.com/opennextjs/opennextjs-cloudflare/commit/2fd94f6665d3c0f77fdb618372ca5cae3c4a9db5) Thanks [@haranishi](https://github.com/haranishi)! - fix: deduplicate inline CSS in the Worker bundle
+
+  When `experimental.inlineCss` is enabled, the same stylesheet can repeat across client reference manifests. OpenNext shares repeated inline CSS strings in the Worker bundle, reducing upload size.
+
+- [#1417](https://github.com/opennextjs/opennextjs-cloudflare/pull/1417) [`3d7a137`](https://github.com/opennextjs/opennextjs-cloudflare/commit/3d7a13762b8f648438a40611cd64c7be5a480a7a) Thanks [@Adnan-Husayn](https://github.com/Adnan-Husayn)! - fix: forward an empty `--env` to wrangler
+
+  `--env=""` is how Wrangler recommends targeting the top-level environment when the configuration also defines named environments. The flag was dropped before reaching Wrangler, so the command behaved as if no environment had been specified: the "Multiple environments are defined in the Wrangler configuration file" warning persisted and, when `CLOUDFLARE_ENV` was set, Wrangler targeted that environment instead of the top-level one.
+
+  The empty environment is now forwarded to every Wrangler command, including the ones used to populate the cache.
+
+- [#1353](https://github.com/opennextjs/opennextjs-cloudflare/pull/1353) [`780d32c`](https://github.com/opennextjs/opennextjs-cloudflare/commit/780d32caf2fc5e3c49992cc1d22b119291938ee6) Thanks [@uttkarsh-26](https://github.com/uttkarsh-26)! - fix: declare esbuild as a dependency
+
+  `opennextjs-cloudflare build` imports `esbuild`, but the package only listed it in its `devDependencies`. The import resolved only when the package manager happened to hoist the copy installed by `@opennextjs/aws` or `wrangler`. When another package claimed that slot, or with `npm ci` on a lockfile marking `esbuild` as extraneous, the build failed with `ERR_MODULE_NOT_FOUND: Cannot find package 'esbuild'`.
+
+  `esbuild` is now a dependency, pinned to the version `@opennextjs/aws` uses.
+
+- [#1432](https://github.com/opennextjs/opennextjs-cloudflare/pull/1432) [`e751dd8`](https://github.com/opennextjs/opennextjs-cloudflare/commit/e751dd8884537ff115b494bbb00f01f8538dd6b1) Thanks [@mathurshubham](https://github.com/mathurshubham)! - fix: export `package.json` from `@opennextjs/cloudflare`
+
+  `require.resolve("@opennextjs/cloudflare/package.json")` threw `MODULE_NOT_FOUND` because the `./*` export mapped it to a file that does not exist. Tools that read dependency manifests reported the package as missing, for example Storybook printed `WARN unable to find package.json for @opennextjs/cloudflare`.
+
+- [#1499](https://github.com/opennextjs/opennextjs-cloudflare/pull/1499) [`95d7f52`](https://github.com/opennextjs/opennextjs-cloudflare/commit/95d7f52c0b75997ded7d7ec27d153dde480be086) Thanks [@haranishi](https://github.com/haranishi)! - perf: load Wrangler on demand in the CLI
+
+  The CLI now starts help and version commands without loading Wrangler and Miniflare. Commands that use Wrangler still load it when they read configuration, get bindings, or start an R2 cache worker.
+
+- [#1442](https://github.com/opennextjs/opennextjs-cloudflare/pull/1442) [`f0efe83`](https://github.com/opennextjs/opennextjs-cloudflare/commit/f0efe83dd3b5683d15cf96eacd0061b0629a21c0) Thanks [@mathurshubham](https://github.com/mathurshubham)! - fix: do not import `wrangler` types from the public type declarations
+
+  Projects compiled with `skipLibCheck: false` failed to type-check with errors inside `node_modules/wrangler` and `node_modules/miniflare` (e.g. `TS2307: Cannot find module '@cloudflare/workers-utils'`). The adapter's declarations imported `GetPlatformProxyOptions` from `wrangler`, which pulled in wrangler's own declarations, and those do not type-check (cloudflare/workers-sdk#15940). The options of `initOpenNextCloudflareForDev` are now declared in the adapter, so its declarations no longer reference `wrangler`.
+
+- [#1489](https://github.com/opennextjs/opennextjs-cloudflare/pull/1489) [`f5a2d09`](https://github.com/opennextjs/opennextjs-cloudflare/commit/f5a2d09b239214f9c08afcc371bc6e1d0d98e1e5) Thanks [@vicb](https://github.com/vicb)! - fix: reduce the Node.js middleware (`proxy.ts`) bundle size and resolve its packages like the server
+
+  A `proxy.ts` (or a `middleware.ts` using the Node.js runtime) produced a much larger Worker than the same code in an edge `middleware.ts` ([#1373](https://github.com/opennextjs/opennextjs-cloudflare/issues/1373)). With Next.js 16.4, the middleware bundle of a proxy only using `next/server` is now ~40% smaller. A proxy importing React (directly or through a library like `next/og`) still bundles the Next.js app page runtime.
+
+  It also fixes these build errors:
+
+  - `Could not resolve "#util"` (and similar) when `instrumentation.ts` imports a package with conditional imports ([#1401](https://github.com/opennextjs/opennextjs-cloudflare/issues/1401)). The instrumentation hook is no longer bundled in the middleware.
+  - `Could not resolve "cloudflare:sockets"` when the middleware imports a package whose `workerd` build uses `cloudflare:*` modules, i.e. `postgres` 4 ([#1487](https://github.com/opennextjs/opennextjs-cloudflare/issues/1487)).
+
+  The esbuild metafile is now written to `.open-next/middleware/handler.mjs.meta.json` to help analyze the bundle size.
+
+- [#1462](https://github.com/opennextjs/opennextjs-cloudflare/pull/1462) [`dcffe69`](https://github.com/opennextjs/opennextjs-cloudflare/commit/dcffe6952d231d015367fd9128326ddf93e2ecc3) Thanks [@medlabib](https://github.com/medlabib)! - fix: add a default export to the `@next/env` shim
+
+  Payload 3.x (`payload/dist/bin/loadEnv.js`) imports `@next/env` with a default import, so bundling a Payload app failed with:
+
+  ```
+  No matching export in ".open-next/cloudflare-templates/shims/env.js" for import "default"
+  ```
+
+  The shim now has a default export, and `loadEnvConfig` returns the same shape as `@next/env` (`{ combinedEnv, parsedEnv, loadedEnvFiles }`) so callers destructuring the result no longer throw.
+
+  It still does not load any file: `process.env` is populated at runtime from the Worker bindings and the `.env*` files compiled at build time for the `NEXTJS_ENV` mode.
+
+- [#1504](https://github.com/opennextjs/opennextjs-cloudflare/pull/1504) [`68fc728`](https://github.com/opennextjs/opennextjs-cloudflare/commit/68fc728f141a1d9b2aa2ff7a79d4f12a9d1a896f) Thanks [@vicb](https://github.com/vicb)! - chore: warn at build time when Cache Components are enabled
+
+  Cache Components (`cacheComponents: true` in `next.config`) are not fully supported on Cloudflare yet. Apps that enable them now get a build warning linking to https://github.com/opennextjs/opennextjs-cloudflare/pull/1318, where support is being tracked.
+
 ## 1.20.17
 
 ### Patch Changes

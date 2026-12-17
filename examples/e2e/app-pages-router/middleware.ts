@@ -71,10 +71,17 @@ export function middleware(request: NextRequest) {
 		return fetch(new URL("/api/hello", request.url));
 	}
 	const rHeaders = new Headers(request.headers);
+	if (path === "/api/request-headers-app" || path === "/api/request-headers-pages") {
+		rHeaders.delete("x-untrusted-identity");
+		rHeaders.set("x-middleware-added", "trusted");
+	}
 	const responseHeaders = new Headers();
+	// For: trailing.test.ts, a data request must reach the middleware with the pathname of its route.
+	responseHeaders.set("x-test-pathname", path);
 	// Keep origin-cache tests out of the outer cache so repeated requests exercise
 	// cacheInterceptor. The encoded spelling selects the catch-all route.
-	if (path === "/albums" || path.startsWith("/cache-victim/") || path.startsWith("/%63ache-victim/")) {
+	// `@` is a reserved character: `%40` is not decoded before the request is routed.
+	if (path === "/albums" || path.startsWith("/cache@victim/") || path.startsWith("/cache%40victim/")) {
 		responseHeaders.set("cache-control", "private, no-cache, no-store, max-age=0, must-revalidate");
 	}
 	const r = NextResponse.next({
