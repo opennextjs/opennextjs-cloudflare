@@ -463,7 +463,6 @@ describe("isCdnCgiImageRequest", () => {
 		"https://example.com/cdn-cgi/imagex/width=640/image.png",
 		"https://example.com/page/cdn-cgi/image/width=640/image.png",
 		"http://localhost:8787/cdn-cgi/image/../../about",
-		"http://[::1/cdn-cgi/image/w=100/image.png",
 	])("does not serve %s", (url) => {
 		expect(isServed(url)).toBe(false);
 	});

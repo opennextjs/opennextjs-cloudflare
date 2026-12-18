@@ -181,28 +181,21 @@ export async function handleImageRequest(
  * In production, `/cdn-cgi/image/` is handled by Cloudflare's edge, so this handler is only meant for
  * local development (`wrangler dev`). It matches only when:
  *
- * - Both the raw `request.url` path and the normalized `URL.pathname` start with `/cdn-cgi/image/`.
  * - The request does not carry `cf-ray` (set on requests handled by Cloudflare's edge).
  * - The request does not carry `x-prerender-revalidate` (set on revalidation requests sent through
  *   `WORKER_SELF_REFERENCE` by `res.revalidate()` and the revalidation queues).
+ * - Both the raw `request.url` path and the normalized `URL.pathname` start with `/cdn-cgi/image/`.
  *
  * @param request The incoming request.
  * @returns Whether the request should be served by `handleCdnCgiImageRequest`.
  */
 export function isCdnCgiImageRequest(request: Request): boolean {
-	if (
-		!/^https?:\/\/[^/?#\\]+\/cdn-cgi\/image\//.test(request.url) ||
-		request.headers.has("cf-ray") ||
-		request.headers.has("x-prerender-revalidate")
-	) {
-		return false;
-	}
-
-	try {
-		return new URL(request.url).pathname.startsWith("/cdn-cgi/image/");
-	} catch {
-		return false;
-	}
+	return (
+		!request.headers.has("cf-ray") &&
+		!request.headers.has("x-prerender-revalidate") &&
+		/^https?:\/\/[^/?#\\]+\/cdn-cgi\/image\//.test(request.url) &&
+		new URL(request.url).pathname.startsWith("/cdn-cgi/image/")
+	);
 }
 
 /**
