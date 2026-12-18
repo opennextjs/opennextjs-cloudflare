@@ -3,7 +3,7 @@ import path from "node:path";
 import { build } from "esbuild";
 import { describe, expect, test } from "vitest";
 
-import { getShimAliases, patchRequireHelper, serverExternals } from "./bundle-server.js";
+import { getShimAliases, patchRequireHelper, serverExternals, serverNameOptions } from "./bundle-server.js";
 
 describe("getShimAliases", () => {
 	const og = "next/dist/compiled/@vercel/og/index.edge.js";
@@ -82,5 +82,60 @@ describe("patchRequireHelper", () => {
 
 	test("leaves names that merely end in `__require` alone", () => {
 		expect(patchRequireHelper(`var mod = my__require("node:fs");`)).toBe(`var mod = my__require("node:fs");`);
+	});
+});
+
+describe("serverNameOptions", () => {
+	// A top-level `io` in an ES module (as in the minified Satori code of `@vercel/og`) and a
+	// `function io` in a CommonJS module (as the app router component in the prebuilt Next.js runtime).
+	const files: Record<string, string> = {
+		"entry.js": `import { emoji } from "./satori.js"; import router from "./runtime.cjs"; export { emoji, router };`,
+		"satori.js": `var io = { emoji: /x/ }; export const emoji = io.emoji;`,
+		"runtime.cjs": `function io() { return "router"; } module.exports = io;`,
+	};
+
+	async function bundle(options: object) {
+		const result = await build({
+			entryPoints: ["entry.js"],
+			bundle: true,
+			write: false,
+			format: "esm",
+			platform: "node",
+			logLevel: "silent",
+			...options,
+			plugins: [
+				{
+					name: "virtual-files",
+					setup(b) {
+						b.onResolve({ filter: /.*/ }, (args) => ({
+							path: path.basename(args.path),
+							namespace: "virtual",
+						}));
+						b.onLoad({ filter: /.*/, namespace: "virtual" }, (args) => ({
+							contents: files[args.path],
+							loader: "js",
+						}));
+					},
+				},
+			],
+		});
+		const code = result.outputFiles[0]!.text;
+		const mod = await import(`data:text/javascript;base64,${Buffer.from(code).toString("base64")}`);
+		return { code, router: mod.router as () => string };
+	}
+
+	test("esbuild renames the clashing function without keepNames", async () => {
+		const { code, router } = await bundle({ minifyIdentifiers: false });
+
+		expect(code).toContain("function io2(");
+		expect(router.name).toBe("io2");
+	});
+
+	test("the renamed function keeps its name", async () => {
+		const { code, router } = await bundle(serverNameOptions);
+
+		expect(code).toContain("function io2(");
+		expect(router.name).toBe("io");
+		expect(router()).toBe("router");
 	});
 });

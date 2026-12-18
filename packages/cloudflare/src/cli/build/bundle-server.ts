@@ -60,6 +60,21 @@ const optionalDependencies = [
 export const serverExternals = ["./middleware/handler.mjs", "cloudflare:*"];
 
 /**
+ * Naming options for the server bundle: identifiers are not minified and functions keep their names.
+ *
+ * Bundling everything into one file makes esbuild rename a function whose name would shadow a
+ * top-level symbol of another module, even with `minifyIdentifiers: false`. For example, the
+ * minified Satori code of `@vercel/og` declares a top-level `io`, and the app router component of
+ * the prebuilt Next.js runtime is `function io(...)`: it becomes `io2`.
+ *
+ * React compares component names when it resumes a partially prerendered page, and the prerender
+ * ran on the unbundled build output. A renamed component makes every resume fail with "Expected
+ * the resume to render <io> in this slot but instead it rendered <io2>", and React falls back to
+ * client rendering. `keepNames` keeps the original `name` of the renamed functions and classes.
+ */
+export const serverNameOptions = { minifyIdentifiers: false, keepNames: true } as const;
+
+/**
  * Returns the aliases replacing the Next.js modules that are not used or not supported on Workers.
  *
  * They are shared by the server and the Node.js middleware bundles.
@@ -140,7 +155,7 @@ export async function bundleServer(buildOpts: BuildOptions, projectOpts: Project
 		target: "esnext",
 		// Minify code as much as possible but stay safe by not renaming identifiers
 		minifyWhitespace: projectOpts.minify && !debug,
-		minifyIdentifiers: false,
+		...serverNameOptions,
 		minifySyntax: projectOpts.minify && !debug,
 		legalComments: "none",
 		metafile: true,
