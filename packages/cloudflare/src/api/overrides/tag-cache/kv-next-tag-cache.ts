@@ -8,6 +8,9 @@ export const NAME = "kv-next-mode-tag-cache";
 
 export const BINDING_NAME = "NEXT_TAG_CACHE_KV";
 
+/** Maximum number of keys of a single KV bulk get. */
+const MAX_BULK_GET_KEYS = 100;
+
 /**
  * Stored value shape for KV entries.
  */
@@ -103,7 +106,16 @@ export class KVNextModeTagCache implements NextModeTagCache {
 
 		if (uncachedTags.length > 0) {
 			const kvKeys = uncachedTags.map((tag) => this.getCacheKey(tag));
-			const fetched: Map<string, KVTagValue | null> = await kv.get(kvKeys, { type: "json" });
+			// KV rejects bulk gets of more than 100 keys.
+			const batches: string[][] = [];
+			for (let i = 0; i < kvKeys.length; i += MAX_BULK_GET_KEYS) {
+				batches.push(kvKeys.slice(i, i + MAX_BULK_GET_KEYS));
+			}
+			const fetched = new Map<string, KVTagValue | null>(
+				(await Promise.all(batches.map((keys) => kv.get<KVTagValue>(keys, { type: "json" })))).flatMap(
+					(batch) => [...batch]
+				)
+			);
 			for (const tag of uncachedTags) {
 				const value = fetched.get(this.getCacheKey(tag)) ?? null;
 				itemsCache?.set(tag, value);

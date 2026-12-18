@@ -8,6 +8,9 @@ export const NAME = "d1-next-mode-tag-cache";
 
 export const BINDING_NAME = "NEXT_TAG_CACHE_D1";
 
+/** Maximum number of bound parameters of a single D1 query. */
+const MAX_BOUND_PARAMETERS = 100;
+
 /**
  * Stored value shape for D1 tag entries.
  *
@@ -146,12 +149,23 @@ export class D1NextModeTagCache implements NextModeTagCache {
 		}
 
 		if (uncachedTags.length > 0) {
-			const rows = await db
-				.prepare(
-					`SELECT tag, revalidatedAt, stale, expire FROM revalidations WHERE tag IN (${uncachedTags.map(() => "?").join(", ")})`
+			// D1 rejects queries with more than 100 bound parameters.
+			const batches: string[][] = [];
+			for (let i = 0; i < uncachedTags.length; i += MAX_BOUND_PARAMETERS) {
+				batches.push(uncachedTags.slice(i, i + MAX_BOUND_PARAMETERS));
+			}
+			const rows = (
+				await Promise.all(
+					batches.map((batch) =>
+						db
+							.prepare(
+								`SELECT tag, revalidatedAt, stale, expire FROM revalidations WHERE tag IN (${batch.map(() => "?").join(", ")})`
+							)
+							.bind(...batch.map((tag) => this.getCacheKey(tag)))
+							.raw()
+					)
 				)
-				.bind(...uncachedTags.map((tag) => this.getCacheKey(tag)))
-				.raw();
+			).flat();
 
 			// Index rows by cache key for lookup.
 			const rowsByKey = new Map(rows.map((row) => [row[0] as string, row]));

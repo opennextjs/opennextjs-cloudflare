@@ -106,6 +106,28 @@ describe("D1NextModeTagCache", () => {
 			expect(mockPrepare).not.toHaveBeenCalled();
 		});
 
+		it("should read more than 100 tags with several queries of at most 100 bound parameters", async () => {
+			mockBind.mockImplementation((...params: string[]) => {
+				if (params.length > 100) {
+					throw new Error("too many SQL variables");
+				}
+				return {
+					raw: vi
+						.fn()
+						.mockResolvedValue(
+							params.includes(`${FALLBACK_BUILD_ID}/tag150`) ? [[params[0], 5000, 5000, null]] : []
+						),
+				};
+			});
+
+			const tags = Array.from({ length: 230 }, (_, i) => `tag${i}`);
+			const result = await tagCache.getLastRevalidated(tags);
+
+			expect(result).toBe(5000);
+			expect(mockPrepare).toHaveBeenCalledTimes(3);
+			expect(error).not.toHaveBeenCalled();
+		});
+
 		it("should return the maximum revalidation time for given tags", async () => {
 			// D1 returns rows as arrays: [tag, revalidatedAt, stale, expire]
 			mockRaw.mockResolvedValue([
