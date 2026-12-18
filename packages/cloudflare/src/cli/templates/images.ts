@@ -1,5 +1,7 @@
 import { error, warn } from "@opennextjs/aws/adapters/logger.js";
 
+import type { OpenNextCloudflareEnv } from "../../api/cloudflare-context.js";
+
 export type RemotePattern = {
 	protocol?: "http" | "https";
 	hostname: string;
@@ -30,7 +32,7 @@ export type LocalPattern = {
 export async function handleImageRequest(
 	requestURL: URL,
 	requestHeaders: Headers,
-	env: CloudflareEnv
+	env: OpenNextCloudflareEnv
 ): Promise<Response> {
 	const parseResult = parseImageRequest(requestURL, requestHeaders);
 	if (!parseResult.ok) {
@@ -206,7 +208,10 @@ export function isCdnCgiImageRequest(requestURL: URL, requestHeaders: Headers): 
  * @param env The Cloudflare environment bindings.
  * @returns A promise that resolves to the image response.
  */
-export async function handleCdnCgiImageRequest(requestURL: URL, env: CloudflareEnv): Promise<Response> {
+export async function handleCdnCgiImageRequest(
+	requestURL: URL,
+	env: OpenNextCloudflareEnv
+): Promise<Response> {
 	const parseResult = parseCdnCgiImageRequest(requestURL.pathname);
 
 	if (!parseResult.ok) {

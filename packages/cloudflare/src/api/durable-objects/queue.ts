@@ -9,6 +9,7 @@ import {
 } from "@opennextjs/aws/utils/error.js";
 import { DurableObject } from "cloudflare:workers";
 
+import type { OpenNextCloudflareEnv } from "../cloudflare-context.js";
 import { isRevalidatedResponse } from "../overrides/internal.js";
 
 /** Default maximum number of revalidations running at the same time. */
@@ -46,7 +47,7 @@ interface FailedState {
  *
  * Rows written by other builds are deleted on startup.
  */
-export class DOQueueHandler extends DurableObject<CloudflareEnv> {
+export class DOQueueHandler extends DurableObject<OpenNextCloudflareEnv> {
 	/**
 	 * Revalidations in progress, keyed by deduplication id.
 	 *
@@ -68,7 +69,7 @@ export class DOQueueHandler extends DurableObject<CloudflareEnv> {
 	protected routeInFailedState = new Map<string, FailedState>();
 
 	/** Service binding to the Worker itself, used to send the revalidation requests. */
-	protected service: NonNullable<CloudflareEnv["WORKER_SELF_REFERENCE"]>;
+	protected service: NonNullable<OpenNextCloudflareEnv["WORKER_SELF_REFERENCE"]>;
 
 	// Configurable params
 	/**
@@ -112,7 +113,7 @@ export class DOQueueHandler extends DurableObject<CloudflareEnv> {
 	 * @param env Cloudflare environment with the service binding and the queue configuration.
 	 * @throws {IgnorableError} When the `WORKER_SELF_REFERENCE` service binding is missing.
 	 */
-	constructor(ctx: DurableObjectState, env: CloudflareEnv) {
+	constructor(ctx: DurableObjectState, env: OpenNextCloudflareEnv) {
 		super(ctx, env);
 		// If there is no service binding, we throw an error because we can't revalidate without it
 		if (!env.WORKER_SELF_REFERENCE) {

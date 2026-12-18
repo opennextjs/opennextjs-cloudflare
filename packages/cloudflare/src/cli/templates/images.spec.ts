@@ -1,6 +1,7 @@
 import pm from "picomatch";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import type { OpenNextCloudflareEnv } from "../../api/cloudflare-context.js";
 import type { LocalPattern } from "./images.js";
 import {
 	detectImageContentType,
@@ -738,7 +739,7 @@ describe("handleImageRequest", () => {
 		const env = {
 			ASSETS: { fetch: async () => imageResponse },
 			IMAGES: { input: () => ({ transform: () => ({ output }) }) },
-		} as unknown as CloudflareEnv;
+		} as unknown as OpenNextCloudflareEnv;
 
 		return { env, output };
 	}
