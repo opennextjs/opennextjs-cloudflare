@@ -186,21 +186,20 @@ export async function handleImageRequest(
  * - The request does not carry `x-prerender-revalidate` (set on revalidation requests sent through
  *   `WORKER_SELF_REFERENCE` by `res.revalidate()` and the revalidation queues).
  *
- * @param requestURL The raw `request.url` string.
- * @param requestHeaders The request headers.
+ * @param request The incoming request.
  * @returns Whether the request should be served by `handleCdnCgiImageRequest`.
  */
-export function isCdnCgiImageRequest(requestURL: string, requestHeaders: Headers): boolean {
+export function isCdnCgiImageRequest(request: Request): boolean {
 	if (
-		!/^https?:\/\/[^/?#\\]+\/cdn-cgi\/image\//.test(requestURL) ||
-		requestHeaders.has("cf-ray") ||
-		requestHeaders.has("x-prerender-revalidate")
+		!/^https?:\/\/[^/?#\\]+\/cdn-cgi\/image\//.test(request.url) ||
+		request.headers.has("cf-ray") ||
+		request.headers.has("x-prerender-revalidate")
 	) {
 		return false;
 	}
 
 	try {
-		return new URL(requestURL).pathname.startsWith("/cdn-cgi/image/");
+		return new URL(request.url).pathname.startsWith("/cdn-cgi/image/");
 	} catch {
 		return false;
 	}

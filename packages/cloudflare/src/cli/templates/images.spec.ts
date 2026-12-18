@@ -437,14 +437,16 @@ describe("matchLocalPattern", () => {
 
 describe("isCdnCgiImageRequest", () => {
 	/**
-	 * Calls `isCdnCgiImageRequest` with the raw request URL string and headers.
+	 * Calls `isCdnCgiImageRequest` with a `Request` whose `url` preserves the raw string.
 	 *
 	 * @param url The raw request URL string.
 	 * @param headers The request headers.
 	 * @returns Whether the request is served by the `/cdn-cgi/image/` handler.
 	 */
 	function isServed(url: string, headers?: HeadersInit): boolean {
-		return isCdnCgiImageRequest(url, new Headers(headers));
+		const request = new Request("https://example.com/", { headers });
+		Object.defineProperty(request, "url", { value: url });
+		return isCdnCgiImageRequest(request);
 	}
 
 	it.each([
