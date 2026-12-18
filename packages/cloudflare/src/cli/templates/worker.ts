@@ -25,7 +25,7 @@ export default {
 			const url = new URL(request.url);
 
 			// Serve images in development.
-			if (isCdnCgiImageRequest(url, request.headers)) {
+			if (isCdnCgiImageRequest(request.url, request.headers)) {
 				return handleCdnCgiImageRequest(url, env);
 			}
 

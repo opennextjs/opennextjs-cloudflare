@@ -176,24 +176,34 @@ export async function handleImageRequest(
 }
 
 /**
- * Returns whether a request should be served by the development /cdn-cgi/image/ handler.
+ * Returns whether a request should be served by the development `/cdn-cgi/image/` handler.
  *
- * In production, the edge serves /cdn-cgi/image/ but requests sent through service bindings bypass the edge
- * and still reach the worker. This is the case of the revalidation requests sent through `WORKER_SELF_REFERENCE`
- * by `res.revalidate()` and the revalidation queues.
+ * In production, `/cdn-cgi/image/` is handled by Cloudflare's edge, so this handler is only meant for
+ * local development (`wrangler dev`). It matches only when:
  *
- * Those requests carry the `x-prerender-revalidate` header and must never be served:
- * `res.revalidate("/cdn-cgi/image/<options>/<url>")` would otherwise make the worker fetch an arbitrary URL.
+ * - Both the raw `request.url` path and the normalized `URL.pathname` start with `/cdn-cgi/image/`.
+ * - The request does not carry `cf-ray` (set on requests handled by Cloudflare's edge).
+ * - The request does not carry `x-prerender-revalidate` (set on revalidation requests sent through
+ *   `WORKER_SELF_REFERENCE` by `res.revalidate()` and the revalidation queues).
  *
- * Note: the check uses the parsed request URL, the one the worker routes on, so the path is normalized
- * (i.e. `/cdn-cgi\image/` and `/a/../cdn-cgi/image/` both match).
- *
- * @param requestURL The parsed request URL.
+ * @param requestURL The raw `request.url` string.
  * @param requestHeaders The request headers.
  * @returns Whether the request should be served by `handleCdnCgiImageRequest`.
  */
-export function isCdnCgiImageRequest(requestURL: URL, requestHeaders: Headers): boolean {
-	return requestURL.pathname.startsWith("/cdn-cgi/image/") && !requestHeaders.has("x-prerender-revalidate");
+export function isCdnCgiImageRequest(requestURL: string, requestHeaders: Headers): boolean {
+	if (
+		!/^https?:\/\/[^/?#\\]+\/cdn-cgi\/image\//.test(requestURL) ||
+		requestHeaders.has("cf-ray") ||
+		requestHeaders.has("x-prerender-revalidate")
+	) {
+		return false;
+	}
+
+	try {
+		return new URL(requestURL).pathname.startsWith("/cdn-cgi/image/");
+	} catch {
+		return false;
+	}
 }
 
 /**
