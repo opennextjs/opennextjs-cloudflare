@@ -6,10 +6,6 @@ import { ensureR2Bucket } from "./ensure-r2-bucket.js";
 
 const fetchMock = vi.fn<(url: URL, init: RequestInit) => Promise<Response>>();
 
-vi.mock("@opennextjs/aws/build/helper.js", () => ({
-	findPackagerAndRoot: vi.fn(() => ({ packager: "pnpm", root: "/tmp" })),
-}));
-
 vi.mock("../commands/utils/run-wrangler.js", () => ({
 	runWrangler: vi.fn(),
 }));

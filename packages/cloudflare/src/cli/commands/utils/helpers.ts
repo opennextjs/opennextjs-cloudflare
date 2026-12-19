@@ -73,27 +73,3 @@ export async function getEnvFromPlatformProxy(options: GetPlatformProxyOptions, 
 
 	return envVars as unknown as WorkerEnvVar;
 }
-
-/**
- * Escape shell metacharacters.
- *
- * When `spawnSync` is invoked with `shell: true`, metacharacters need to be escaped.
- *
- * Based on https://github.com/ljharb/shell-quote/blob/main/quote.js
- *
- * @param arg
- * @returns escaped arg
- */
-export function quoteShellMeta(arg: string) {
-	if (process.platform === "win32") {
-		// cmd.exe treats carets inside double quotes as literal characters.
-		return arg === "" || /[\s&|<>^()%!"]/.test(arg) ? `"${arg.replace(/"/g, '""')}"` : arg;
-	}
-	if (/["\s]/.test(arg) && !/'/.test(arg)) {
-		return `'${arg.replace(/(['\\])/g, "\\$1")}'`;
-	}
-	if (/["'\s]/.test(arg)) {
-		return `"${arg.replace(/(["\\$`!])/g, "\\$1")}"`;
-	}
-	return arg.replace(/([A-Za-z]:)?([#!"$&'()*,:;<=>?@[\\\]^`{|}])/g, "$1\\$2");
-}

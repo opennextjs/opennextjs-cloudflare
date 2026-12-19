@@ -18,7 +18,6 @@ import {
 	OPEN_NEXT_CONFIG_FILE_NAME,
 } from "../../utils/create-open-next-config.js";
 import { isNonInteractiveOrCI } from "../../utils/is-interactive.js";
-import { quoteShellMeta } from "./helpers.js";
 import { getWranglerEnvArgs } from "./run-wrangler.js";
 
 export type WithWranglerArgs<T = unknown> = T & {
@@ -207,8 +206,8 @@ function getWranglerArgs(
 	}
 
 	return [
-		...(args.configPath ? ["--config", quoteShellMeta(args.configPath)] : []),
-		...(args.config ? ["--config", quoteShellMeta(args.config)] : []),
+		...(args.configPath ? ["--config", args.configPath] : []),
+		...(args.config ? ["--config", args.config] : []),
 		...getWranglerEnvArgs(args.env),
 		...(args.remote ? ["--remote"] : []),
 		// Note: the `args` array contains unrecognised flags.

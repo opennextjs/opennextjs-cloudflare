@@ -2,6 +2,6 @@
 "@opennextjs/cloudflare": patch
 ---
 
-fix: quote the wrangler config path when spawning wrangler
+fix: pass Wrangler config paths as literal arguments
 
-A `--config` path with spaces was split into several arguments because wrangler runs in a shell.
+A space in `--config` could split the path. On Windows, the shell could also expand a folder name like `%USERNAME%`. OpenNext and Wrangler now use the same path.

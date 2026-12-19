@@ -1,4 +1,3 @@
-import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -181,22 +180,6 @@ describe("compileConfig", () => {
 });
 
 describe("withWranglerPassthroughArgs", () => {
-	it("should preserve metacharacters in a quoted Windows config path", ({ onTestFinished }) => {
-		vi.stubGlobal("process", { ...process, platform: "win32" });
-		onTestFinished(() => vi.unstubAllGlobals());
-
-		const config = "Release! & (test)^\\wrangler.jsonc";
-		const { wranglerArgs } = withWranglerPassthroughArgs({
-			_: [],
-			$0: "opennextjs-cloudflare",
-			configPath: undefined,
-			config,
-			env: undefined,
-		});
-
-		expect(wranglerArgs).toEqual(["--config", `"${config}"`]);
-	});
-
 	it("should forward an empty environment", () => {
 		const { wranglerArgs } = withWranglerPassthroughArgs({
 			_: [],
@@ -206,25 +189,21 @@ describe("withWranglerPassthroughArgs", () => {
 			env: "",
 		});
 
-		expect(wranglerArgs).toEqual(['--env=""']);
+		expect(wranglerArgs).toEqual(["--env="]);
 	});
 
-	it("should keep a config path with spaces as a single argument in a shell", () => {
-		const { wranglerArgs } = withWranglerPassthroughArgs({
+	it("passes the same config path to the adapter and Wrangler", () => {
+		const config = "Release! & %USERNAME%/wrangler.jsonc";
+		const args = withWranglerPassthroughArgs({
 			_: [],
 			$0: "opennextjs-cloudflare",
 			configPath: undefined,
-			config: "dir with space/wrangler.jsonc",
+			config,
 			env: undefined,
 		});
 
-		const result = spawnSync(
-			process.execPath,
-			["-e", '"console.log(JSON.stringify(process.argv.slice(1)))"', "--", ...wranglerArgs],
-			{ shell: true, encoding: "utf-8" }
-		);
-
-		expect(JSON.parse(result.stdout)).toEqual(["--config", "dir with space/wrangler.jsonc"]);
+		expect(args.wranglerConfigPath).toBe(config);
+		expect(args.wranglerArgs).toEqual(["--config", config]);
 	});
 });
 

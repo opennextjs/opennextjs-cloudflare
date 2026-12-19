@@ -1,17 +1,6 @@
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import path from "node:path";
-
-import { compareSemver } from "@opennextjs/aws/build/helper.js";
-
-import { quoteShellMeta } from "./helpers.js";
-
-export type PackagerDetails = {
-	/** The name of the package manager. */
-	packager: "npm" | "pnpm" | "yarn" | "bun";
-	/** The root directory of the monorepo, used to locate package.json. */
-	monorepoRoot: string;
-};
 
 export type WranglerTarget = "local" | "remote";
 
@@ -30,71 +19,25 @@ type WranglerOptions = {
 };
 
 /**
- * Checks the package.json `packageManager` field to determine whether yarn modern is used.
- *
- * @param options Build options.
- * @returns Whether yarn modern is used.
- */
-function isYarnModern(monorepoRoot: string) {
-	const packageJson: { packageManager?: string } = JSON.parse(
-		readFileSync(path.join(monorepoRoot, "package.json"), "utf-8")
-	);
-
-	if (!packageJson.packageManager?.startsWith("yarn")) return false;
-
-	const [, version] = packageJson.packageManager.split("@");
-	return version ? compareSemver(version, ">=", "4.0.0") : false;
-}
-
-/**
- * Prepends CLI flags with `--` so that certain package managers can pass args through to wrangler
- * properly.
- *
- * npm and yarn classic require `--` to be used, while pnpm and bun require that it is not used.
- *
- * @param options Build options.
- * @param args CLI args.
- * @returns Arguments with a passthrough flag injected when needed.
- */
-function injectPassthroughFlagForArgs(options: PackagerDetails, args: string[]) {
-	if (options.packager !== "npm" && (options.packager !== "yarn" || isYarnModern(options.monorepoRoot))) {
-		return args;
-	}
-
-	const flagInArgsIndex = args.findIndex((v) => v.startsWith("--"));
-	if (flagInArgsIndex !== -1) {
-		args.splice(flagInArgsIndex, 0, "--");
-	}
-
-	return args;
-}
-
-/**
- * Builds the wrangler `--env` flag.
- *
- * An empty environment explicitly targets the top-level environment. It is passed as a single `--env=""`
- * argument because wrangler is spawned in a shell, which would drop a standalone empty argument.
- *
- * @param env The wrangler environment name, `""` for the top-level environment.
- * @returns The arguments to pass to wrangler, empty when no environment is specified.
+ * Builds the wrangler `--env` flag. An empty value explicitly selects the top-level environment.
  */
 export function getWranglerEnvArgs(env: string | undefined): string[] {
 	if (env === undefined) {
 		return [];
 	}
 
-	return env === "" ? ['--env=""'] : ["--env", env];
+	return env === "" ? ["--env="] : ["--env", env];
 }
 
 /**
- * Runs a wrangler command using the project's package manager.
+ * Runs the project's Wrangler CLI directly so the shell cannot reinterpret its arguments.
  *
  * Spawns a synchronous child process, appending the provided arguments and any flags derived
  * from the wrangler options.
  *
  * The `.env` file loading by wrangler is disabled to let the adapter handle environment variables.
  *
- * @param options The package manager details used to invoke wrangler.
+ * @param projectDir The project directory used to resolve Wrangler.
  * @param args The CLI arguments to pass to wrangler
  * @param wranglerOpts Optional configuration for the wrangler invocation.
  * @param wranglerOpts.target Whether to run wrangler in `"local"` or `"remote"` mode
@@ -109,31 +52,27 @@ export function getWranglerEnvArgs(env: string | undefined): string[] {
  * @returns The command result
  */
 export function runWrangler(
-	options: PackagerDetails,
+	projectDir: string,
 	args: string[],
 	wranglerOpts: WranglerOptions = {}
 ): WranglerCommandResult {
 	const noLogs = wranglerOpts.logging === "none";
 	const shouldPipeLogs = wranglerOpts.logging === "error";
 
+	const require = createRequire(import.meta.url);
+	const manifest = require.resolve("wrangler/package.json", { paths: [projectDir, import.meta.dirname] });
+	const { bin } = require(manifest) as { bin: { wrangler: string } };
+
 	const result = spawnSync(
-		options.packager,
+		process.execPath,
 		[
-			options.packager === "bun" ? "x" : "exec",
-			"wrangler",
-			...injectPassthroughFlagForArgs(
-				options,
-				[
-					...args,
-					...getWranglerEnvArgs(wranglerOpts.environment),
-					wranglerOpts.configPath && `--config ${quoteShellMeta(wranglerOpts.configPath)}`,
-					wranglerOpts.target === "remote" && "--remote",
-					wranglerOpts.target === "local" && "--local",
-				].filter((v): v is string => !!v)
-			),
+			path.resolve(path.dirname(manifest), bin.wrangler),
+			...args,
+			...getWranglerEnvArgs(wranglerOpts.environment),
+			...(wranglerOpts.configPath ? ["--config", wranglerOpts.configPath] : []),
+			...(wranglerOpts.target ? [`--${wranglerOpts.target}`] : []),
 		],
 		{
-			shell: true,
 			// Always pipe stderr so that we can capture it for inspection.
 			// Keep stdin and stdout as "inherit" when not piping logs to maintain TTY detection
 			// (wrangler checks `process.stdin.isTTY && process.stdout.isTTY` for interactive mode).
