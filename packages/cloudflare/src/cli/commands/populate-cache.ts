@@ -43,7 +43,7 @@ import { ensureR2Bucket } from "../utils/ensure-r2-bucket.js";
 import { normalizePath } from "../utils/normalize-path.js";
 import { MIN_WRANGLER_COMPATIBILITY_DATE } from "../utils/wrangler-version.js";
 import type { R2Response } from "../workers/r2-cache-types.js";
-import { getEnvFromPlatformProxy, quoteShellMeta, type WorkerEnvVar } from "./utils/helpers.js";
+import { getEnvFromPlatformProxy, type WorkerEnvVar } from "./utils/helpers.js";
 import type { WranglerTarget } from "./utils/run-wrangler.js";
 import { runWrangler } from "./utils/run-wrangler.js";
 import type { WithWranglerArgs } from "./utils/utils.js";
@@ -714,12 +714,16 @@ async function populateKVIncrementalCache(
 		fs.writeFileSync(chunkPath, JSON.stringify(kvMapping));
 
 		const result = runWrangler(
-			buildOpts,
+			buildOpts.appPath,
 			[
-				"kv bulk put",
-				quoteShellMeta(chunkPath),
-				`--binding ${KV_CACHE_BINDING_NAME}`,
-				`--preview ${populateCacheOptions.shouldUsePreviewId}`,
+				"kv",
+				"bulk",
+				"put",
+				chunkPath,
+				"--binding",
+				KV_CACHE_BINDING_NAME,
+				"--preview",
+				String(populateCacheOptions.shouldUsePreviewId),
 			],
 			{
 				target: populateCacheOptions.target,
@@ -754,17 +758,20 @@ function populateD1TagCache(
 	}
 
 	const result = runWrangler(
-		buildOpts,
+		buildOpts.appPath,
 		[
-			"d1 execute",
+			"d1",
+			"execute",
 			D1_TAG_BINDING_NAME,
 			// Columns:
 			//   tag           - The cache tag.
 			//   revalidatedAt - Timestamp (ms) when the tag was last revalidated.
 			//   stale         - Timestamp (ms) when the cached entry becomes stale. Added in v1.19.
 			//   expire        - Timestamp (ms) when the cached entry expires. NULL means no expire. Added in v1.19.
-			`--command "CREATE TABLE IF NOT EXISTS revalidations (tag TEXT NOT NULL, revalidatedAt INTEGER NOT NULL, stale INTEGER, expire INTEGER default NULL, UNIQUE(tag) ON CONFLICT REPLACE);"`,
-			`--preview ${populateCacheOptions.shouldUsePreviewId}`,
+			"--command",
+			"CREATE TABLE IF NOT EXISTS revalidations (tag TEXT NOT NULL, revalidatedAt INTEGER NOT NULL, stale INTEGER, expire INTEGER default NULL, UNIQUE(tag) ON CONFLICT REPLACE);",
+			"--preview",
+			String(populateCacheOptions.shouldUsePreviewId),
 		],
 		{
 			target: populateCacheOptions.target,
@@ -782,12 +789,15 @@ function populateD1TagCache(
 	// The columns were added in v1.19 to support SWR.
 	// These commands are intentionally non-throwing — they fail harmlessly if the columns already exist.
 	runWrangler(
-		buildOpts,
+		buildOpts.appPath,
 		[
-			"d1 execute",
+			"d1",
+			"execute",
 			D1_TAG_BINDING_NAME,
-			`--command "ALTER TABLE revalidations ADD COLUMN stale INTEGER; ALTER TABLE revalidations ADD COLUMN expire INTEGER default NULL"`,
-			`--preview ${populateCacheOptions.shouldUsePreviewId}`,
+			"--command",
+			"ALTER TABLE revalidations ADD COLUMN stale INTEGER; ALTER TABLE revalidations ADD COLUMN expire INTEGER default NULL",
+			"--preview",
+			String(populateCacheOptions.shouldUsePreviewId),
 		],
 		{
 			target: populateCacheOptions.target,

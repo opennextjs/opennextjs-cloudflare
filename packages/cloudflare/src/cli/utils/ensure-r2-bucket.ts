@@ -1,6 +1,4 @@
-import { findPackagerAndRoot } from "@opennextjs/aws/build/helper.js";
-
-import { type PackagerDetails, runWrangler } from "../commands/utils/run-wrangler.js";
+import { runWrangler } from "../commands/utils/run-wrangler.js";
 import { askAccountSelection } from "./ask-account-selection.js";
 import {
 	CloudflareAPIError,
@@ -21,11 +19,11 @@ function getErrorMessage(error: unknown): string {
  * 2. CLOUDFLARE_API_KEY + CLOUDFLARE_EMAIL environment variables
  * 3. OAuth token from `wrangler login`
  *
- * @param options The build options containing packager and monorepo root
+ * @param projectDir The project directory used to resolve Wrangler
  * @returns The auth credentials if available, undefined otherwise
  */
-function getAuthCredentials(options: PackagerDetails): CloudflareAuth | undefined {
-	const result = runWrangler(options, ["auth", "token", "--json"], { logging: "none" });
+function getAuthCredentials(projectDir: string): CloudflareAuth | undefined {
+	const result = runWrangler(projectDir, ["auth", "token", "--json"], { logging: "none" });
 	if (!result.success) {
 		return undefined;
 	}
@@ -95,11 +93,11 @@ async function getAccountId(auth: CloudflareAuth): Promise<string | undefined> {
 /**
  * Attempts to log in to Cloudflare via wrangler.
  *
- * @param options The build options containing packager and monorepo root
+ * @param projectDir The project directory used to resolve Wrangler
  * @returns true if login was successful, false otherwise
  */
-function wranglerLogin(options: PackagerDetails): boolean {
-	const result = runWrangler(options, ["login"], { logging: "all" });
+function wranglerLogin(projectDir: string): boolean {
+	const result = runWrangler(projectDir, ["login"], { logging: "all" });
 	return result.success;
 }
 
@@ -108,7 +106,7 @@ function wranglerLogin(options: PackagerDetails): boolean {
  *
  * If no auth credentials are available, falls back to wrangler login for OAuth authentication.
  *
- * @param projectDir The project directory to detect the package manager
+ * @param projectDir The project directory used to resolve Wrangler
  * @param bucketName The name of the R2 bucket to create
  * @param jurisdiction Optional R2 bucket jurisdiction
  * @returns An object indicating success with the bucket name, or failure
@@ -119,20 +117,17 @@ export async function ensureR2Bucket(
 	jurisdiction?: string
 ): Promise<{ success: true; bucketName: string } | { success: false; error: string }> {
 	try {
-		const { packager, root: monorepoRoot } = findPackagerAndRoot(projectDir);
-		const options = { packager, monorepoRoot };
-
-		let authCredentials = getAuthCredentials(options);
+		let authCredentials = getAuthCredentials(projectDir);
 
 		// If no credentials available, fall back to wrangler login
 		if (!authCredentials) {
-			const loginSuccess = wranglerLogin(options);
+			const loginSuccess = wranglerLogin(projectDir);
 			if (!loginSuccess) {
 				return { success: false, error: "wrangler login failed" };
 			}
 
 			// Get credentials after login
-			authCredentials = getAuthCredentials(options);
+			authCredentials = getAuthCredentials(projectDir);
 			if (!authCredentials) {
 				return { success: false, error: "Could not determine Cloudflare auth credentials after login" };
 			}

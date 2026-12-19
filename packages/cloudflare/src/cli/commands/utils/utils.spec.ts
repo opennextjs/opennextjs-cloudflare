@@ -189,7 +189,21 @@ describe("withWranglerPassthroughArgs", () => {
 			env: "",
 		});
 
-		expect(wranglerArgs).toEqual(['--env=""']);
+		expect(wranglerArgs).toEqual(["--env="]);
+	});
+
+	it("passes the same config path to the adapter and Wrangler", () => {
+		const config = "Release! & %USERNAME%/wrangler.jsonc";
+		const args = withWranglerPassthroughArgs({
+			_: [],
+			$0: "opennextjs-cloudflare",
+			configPath: undefined,
+			config,
+			env: undefined,
+		});
+
+		expect(args.wranglerConfigPath).toBe(config);
+		expect(args.wranglerArgs).toEqual(["--config", config]);
 	});
 });
 

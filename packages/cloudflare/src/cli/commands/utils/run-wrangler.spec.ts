@@ -1,50 +1,75 @@
 import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 
 import { describe, expect, it, vi } from "vitest";
 
-import { getWranglerEnvArgs, runWrangler } from "./run-wrangler.js";
+import { getWranglerDeploymentArgs, getWranglerEnvArgs, runWrangler } from "./run-wrangler.js";
 
-vi.mock("node:child_process", () => ({ spawnSync: vi.fn() }));
+vi.mock("node:child_process", { spy: true });
 
 describe("getWranglerEnvArgs", () => {
 	it.each([
 		{ env: undefined, expected: [] },
 		{ env: "staging", expected: ["--env", "staging"] },
-		{ env: "", expected: ['--env=""'] },
+		{ env: "", expected: ["--env="] },
 	])("should return $expected for env=$env", ({ env, expected }) => {
 		expect(getWranglerEnvArgs(env)).toEqual(expected);
 	});
+});
 
-	it("should keep an empty env when the args are passed through a shell", async () => {
-		const { spawnSync: actualSpawnSync } =
-			await vi.importActual<typeof import("node:child_process")>("node:child_process");
+describe("getWranglerDeploymentArgs", () => {
+	it("passes versions and upload separately and keeps the config and mapping intact", () => {
+		const config = "team configs/wrangler.jsonc";
+		expect(getWranglerDeploymentArgs("upload", ["--config", config], { "build one": "current" })).toEqual([
+			"versions",
+			"upload",
+			"--config",
+			config,
+			"--var",
+			'CF_DEPLOYMENT_MAPPING:{"build one":"current"}',
+		]);
+	});
 
-		const result = actualSpawnSync(
-			process.execPath,
-			["-e", '"console.log(JSON.stringify(process.argv.slice(1)))"', "--", ...getWranglerEnvArgs("")],
-			{ shell: true, encoding: "utf-8" }
-		);
-
-		expect(JSON.parse(result.stdout)).toEqual(["--env="]);
+	it("omits the mapping when deploying without skew protection", () => {
+		expect(getWranglerDeploymentArgs("deploy", ["--dry-run"], undefined)).toEqual(["deploy", "--dry-run"]);
 	});
 });
 
 describe("runWrangler", () => {
-	it("should forward an empty environment", () => {
-		vi.mocked(spawnSync).mockReturnValueOnce({
-			status: 0,
-			stdout: Buffer.from(""),
-			stderr: Buffer.from(""),
-			pid: 0,
-			output: [],
-			signal: null,
-		});
+	it("passes a literal config path and an empty environment to Wrangler", ({ onTestFinished }) => {
+		const dir = mkdtempSync(path.join(tmpdir(), "open-next-"));
+		onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
 
-		runWrangler({ packager: "pnpm", monorepoRoot: "/" }, ["kv bulk put"], {
-			environment: "",
-			logging: "none",
-		});
+		const configPath = path.join(dir, "Release! & %OPENNEXT_TEST_DIR%.jsonc");
+		const output = path.join(dir, "bindings.d.ts");
+		writeFileSync(
+			configPath,
+			JSON.stringify({
+				name: "example",
+				compatibility_date: "2025-01-01",
+				vars: { FROM_LITERAL_CONFIG: "yes" },
+			})
+		);
 
-		expect(vi.mocked(spawnSync).mock.calls[0]?.[1]).toEqual(["exec", "wrangler", "kv bulk put", '--env=""']);
+		const result = runWrangler(
+			dir,
+			["types", output, "--include-runtime=false", "--include-main-module=false"],
+			{
+				configPath,
+				environment: "",
+				env: { OPENNEXT_TEST_DIR: "expanded", WRANGLER_SEND_METRICS: "false" },
+				logging: "none",
+			}
+		);
+
+		expect(result.success, result.stderr).toBe(true);
+		expect(readFileSync(output, "utf8")).toContain("FROM_LITERAL_CONFIG:");
+		expect(spawnSync).toHaveBeenCalledWith(
+			process.execPath,
+			expect.arrayContaining(["--env=", "--config", configPath]),
+			expect.not.objectContaining({ shell: true })
+		);
 	});
 });

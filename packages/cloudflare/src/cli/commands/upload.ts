@@ -1,11 +1,10 @@
 import logger from "@opennextjs/aws/logger.js";
 import type yargs from "yargs";
 
-import { DEPLOYMENT_MAPPING_ENV_NAME } from "../templates/skew-protection.js";
 import { populateCache, withPopulateCacheOptions } from "./populate-cache.js";
 import { getDeploymentMapping } from "./skew-protection.js";
-import { getEnvFromPlatformProxy, quoteShellMeta } from "./utils/helpers.js";
-import { runWrangler } from "./utils/run-wrangler.js";
+import { getEnvFromPlatformProxy } from "./utils/helpers.js";
+import { getWranglerDeploymentArgs, runWrangler } from "./utils/run-wrangler.js";
 import type { WithWranglerArgs } from "./utils/utils.js";
 import {
 	getNormalizedOptions,
@@ -56,14 +55,8 @@ export async function uploadCommand(
 	);
 
 	const result = runWrangler(
-		buildOpts,
-		[
-			"versions upload",
-			...args.wranglerArgs,
-			...(deploymentMapping
-				? [`--var ${DEPLOYMENT_MAPPING_ENV_NAME}:${quoteShellMeta(JSON.stringify(deploymentMapping))}`]
-				: []),
-		],
+		buildOpts.appPath,
+		getWranglerDeploymentArgs("upload", args.wranglerArgs, deploymentMapping),
 		{ logging: "all" }
 	);
 
