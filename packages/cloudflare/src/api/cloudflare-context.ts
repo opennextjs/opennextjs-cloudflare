@@ -6,7 +6,10 @@ import type { BucketCachePurge } from "./durable-objects/bucket-cache-purge.js";
 import type { DOQueueHandler } from "./durable-objects/queue.js";
 import type { DOShardedTagCache } from "./durable-objects/sharded-tag-cache.js";
 import type { PREFIX_ENV_NAME as KV_CACHE_PREFIX_ENV_NAME } from "./overrides/incremental-cache/kv-incremental-cache.js";
-import type { PREFIX_ENV_NAME as R2_CACHE_PREFIX_ENV_NAME } from "./overrides/incremental-cache/r2-incremental-cache.js";
+import type {
+	PREFIX_ENV_NAME as R2_CACHE_PREFIX_ENV_NAME,
+	TIMEOUT_ENV_NAME as R2_CACHE_TIMEOUT_ENV_NAME,
+} from "./overrides/incremental-cache/r2-incremental-cache.js";
 
 declare global {
 	interface CloudflareEnv {
@@ -33,6 +36,8 @@ declare global {
 		NEXT_INC_CACHE_R2_BUCKET?: R2Bucket;
 		// Prefix used for the R2 incremental cache bucket
 		[R2_CACHE_PREFIX_ENV_NAME]?: string;
+		// Time in milliseconds after which an R2 incremental cache operation gives up (default 10s)
+		[R2_CACHE_TIMEOUT_ENV_NAME]?: string;
 
 		// D1 db used for the tag cache
 		NEXT_TAG_CACHE_D1?: D1Database;
