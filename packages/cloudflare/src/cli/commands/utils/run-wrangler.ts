@@ -4,6 +4,8 @@ import path from "node:path";
 
 import { compareSemver } from "@opennextjs/aws/build/helper.js";
 
+import { quoteShellMeta } from "./helpers.js";
+
 export type PackagerDetails = {
 	/** The name of the package manager. */
 	packager: "npm" | "pnpm" | "yarn" | "bun";
@@ -124,7 +126,7 @@ export function runWrangler(
 				[
 					...args,
 					...getWranglerEnvArgs(wranglerOpts.environment),
-					wranglerOpts.configPath && `--config ${wranglerOpts.configPath}`,
+					wranglerOpts.configPath && `--config ${quoteShellMeta(wranglerOpts.configPath)}`,
 					wranglerOpts.target === "remote" && "--remote",
 					wranglerOpts.target === "local" && "--local",
 				].filter((v): v is string => !!v)

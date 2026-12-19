@@ -47,4 +47,31 @@ describe("runWrangler", () => {
 
 		expect(vi.mocked(spawnSync).mock.calls[0]?.[1]).toEqual(["exec", "wrangler", "kv bulk put", '--env=""']);
 	});
+
+	it("should pass a config path with spaces as a single argument", async () => {
+		vi.mocked(spawnSync).mockReturnValueOnce({
+			status: 0,
+			stdout: Buffer.from(""),
+			stderr: Buffer.from(""),
+			pid: 0,
+			output: [],
+			signal: null,
+		});
+
+		runWrangler({ packager: "pnpm", monorepoRoot: "/" }, ["deploy"], {
+			configPath: "dir with space/wrangler.jsonc",
+			logging: "none",
+		});
+
+		const args = vi.mocked(spawnSync).mock.calls[0]?.[1] ?? [];
+		const { spawnSync: actualSpawnSync } =
+			await vi.importActual<typeof import("node:child_process")>("node:child_process");
+		const result = actualSpawnSync(
+			process.execPath,
+			["-e", '"console.log(JSON.stringify(process.argv.slice(1)))"', "--", ...args.slice(2)],
+			{ shell: true, encoding: "utf-8" }
+		);
+
+		expect(JSON.parse(result.stdout)).toEqual(["deploy", "--config", "dir with space/wrangler.jsonc"]);
+	});
 });

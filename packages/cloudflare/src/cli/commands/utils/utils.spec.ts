@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -190,6 +191,24 @@ describe("withWranglerPassthroughArgs", () => {
 		});
 
 		expect(wranglerArgs).toEqual(['--env=""']);
+	});
+
+	it("should keep a config path with spaces as a single argument in a shell", () => {
+		const { wranglerArgs } = withWranglerPassthroughArgs({
+			_: [],
+			$0: "opennextjs-cloudflare",
+			configPath: undefined,
+			config: "dir with space/wrangler.jsonc",
+			env: undefined,
+		});
+
+		const result = spawnSync(
+			process.execPath,
+			["-e", '"console.log(JSON.stringify(process.argv.slice(1)))"', "--", ...wranglerArgs],
+			{ shell: true, encoding: "utf-8" }
+		);
+
+		expect(JSON.parse(result.stdout)).toEqual(["--config", "dir with space/wrangler.jsonc"]);
 	});
 });
 
