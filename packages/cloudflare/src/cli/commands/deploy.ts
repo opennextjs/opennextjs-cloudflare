@@ -1,11 +1,10 @@
 import logger from "@opennextjs/aws/logger.js";
 import type yargs from "yargs";
 
-import { DEPLOYMENT_MAPPING_ENV_NAME } from "../templates/skew-protection.js";
 import { populateCache, withPopulateCacheOptions } from "./populate-cache.js";
 import { getDeploymentMapping } from "./skew-protection.js";
 import { getEnvFromPlatformProxy } from "./utils/helpers.js";
-import { runWrangler } from "./utils/run-wrangler.js";
+import { getWranglerDeploymentArgs, runWrangler } from "./utils/run-wrangler.js";
 import type { WithWranglerArgs } from "./utils/utils.js";
 import {
 	getNormalizedOptions,
@@ -57,13 +56,7 @@ export async function deployCommand(
 
 	const result = runWrangler(
 		buildOpts.appPath,
-		[
-			"deploy",
-			...args.wranglerArgs,
-			...(deploymentMapping
-				? ["--var", `${DEPLOYMENT_MAPPING_ENV_NAME}:${JSON.stringify(deploymentMapping)}`]
-				: []),
-		],
+		getWranglerDeploymentArgs("deploy", args.wranglerArgs, deploymentMapping),
 		{
 			logging: "all",
 			env: {

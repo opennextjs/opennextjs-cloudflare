@@ -5,7 +5,7 @@ import path from "node:path";
 
 import { describe, expect, it, vi } from "vitest";
 
-import { getWranglerEnvArgs, runWrangler } from "./run-wrangler.js";
+import { getWranglerDeploymentArgs, getWranglerEnvArgs, runWrangler } from "./run-wrangler.js";
 
 vi.mock("node:child_process", { spy: true });
 
@@ -16,6 +16,24 @@ describe("getWranglerEnvArgs", () => {
 		{ env: "", expected: ["--env="] },
 	])("should return $expected for env=$env", ({ env, expected }) => {
 		expect(getWranglerEnvArgs(env)).toEqual(expected);
+	});
+});
+
+describe("getWranglerDeploymentArgs", () => {
+	it("passes versions and upload separately and keeps the config and mapping intact", () => {
+		const config = "team configs/wrangler.jsonc";
+		expect(getWranglerDeploymentArgs("upload", ["--config", config], { "build one": "current" })).toEqual([
+			"versions",
+			"upload",
+			"--config",
+			config,
+			"--var",
+			'CF_DEPLOYMENT_MAPPING:{"build one":"current"}',
+		]);
+	});
+
+	it("omits the mapping when deploying without skew protection", () => {
+		expect(getWranglerDeploymentArgs("deploy", ["--dry-run"], undefined)).toEqual(["deploy", "--dry-run"]);
 	});
 });
 

@@ -2,6 +2,8 @@ import { spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
 import path from "node:path";
 
+import { DEPLOYMENT_MAPPING_ENV_NAME } from "../../templates/skew-protection.js";
+
 export type WranglerTarget = "local" | "remote";
 
 export type WranglerCommandResult = {
@@ -27,6 +29,20 @@ export function getWranglerEnvArgs(env: string | undefined): string[] {
 	}
 
 	return env === "" ? ["--env="] : ["--env", env];
+}
+
+export function getWranglerDeploymentArgs(
+	command: "deploy" | "upload",
+	args: string[],
+	deploymentMapping: Record<string, string> | undefined
+): string[] {
+	return [
+		...(command === "upload" ? ["versions", "upload"] : ["deploy"]),
+		...args,
+		...(deploymentMapping
+			? ["--var", `${DEPLOYMENT_MAPPING_ENV_NAME}:${JSON.stringify(deploymentMapping)}`]
+			: []),
+	];
 }
 
 /**
