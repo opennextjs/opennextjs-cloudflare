@@ -181,6 +181,22 @@ describe("compileConfig", () => {
 });
 
 describe("withWranglerPassthroughArgs", () => {
+	it("should preserve metacharacters in a quoted Windows config path", ({ onTestFinished }) => {
+		vi.stubGlobal("process", { ...process, platform: "win32" });
+		onTestFinished(() => vi.unstubAllGlobals());
+
+		const config = "Release! & (test)^\\wrangler.jsonc";
+		const { wranglerArgs } = withWranglerPassthroughArgs({
+			_: [],
+			$0: "opennextjs-cloudflare",
+			configPath: undefined,
+			config,
+			env: undefined,
+		});
+
+		expect(wranglerArgs).toEqual(["--config", `"${config}"`]);
+	});
+
 	it("should forward an empty environment", () => {
 		const { wranglerArgs } = withWranglerPassthroughArgs({
 			_: [],

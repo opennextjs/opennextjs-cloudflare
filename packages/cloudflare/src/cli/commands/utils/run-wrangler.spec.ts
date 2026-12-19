@@ -58,8 +58,9 @@ describe("runWrangler", () => {
 			signal: null,
 		});
 
+		const configPath = "Release! & (test)/wrangler.jsonc";
 		runWrangler({ packager: "pnpm", monorepoRoot: "/" }, ["deploy"], {
-			configPath: "dir with space/wrangler.jsonc",
+			configPath,
 			logging: "none",
 		});
 
@@ -72,6 +73,6 @@ describe("runWrangler", () => {
 			{ shell: true, encoding: "utf-8" }
 		);
 
-		expect(JSON.parse(result.stdout)).toEqual(["deploy", "--config", "dir with space/wrangler.jsonc"]);
+		expect(JSON.parse(result.stdout)).toEqual(["deploy", "--config", configPath]);
 	});
 });
