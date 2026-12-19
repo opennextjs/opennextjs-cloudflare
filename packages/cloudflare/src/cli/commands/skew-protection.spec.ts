@@ -105,6 +105,65 @@ describe("skew protection", () => {
 				"/client/v4/accounts/test-account-id/workers/scripts/worker-name/versions/v1"
 			);
 		});
+
+		const getMapping = () =>
+			getDeploymentMapping(
+				{ appBuildOutputPath: "/tmp/app" } as never,
+				{ cloudflare: { skewProtection: { enabled: true } } },
+				{}
+			);
+
+		function mockApiFailure(status: number, message: string, code = 10000) {
+			fetchMock.mockResolvedValue(Response.json({ success: false, errors: [{ code, message }] }, { status }));
+		}
+
+		test("explains which token to check when listing Worker versions returns HTTP 401", async () => {
+			mockApiFailure(401, "Authentication failed");
+
+			await expect(getMapping()).rejects.toThrow(
+				"Skew protection could not read Worker versions (HTTP 401). Check that CF_WORKERS_SCRIPTS_API_TOKEN is valid and grants Workers Scripts:Read for CF_ACCOUNT_ID."
+			);
+		});
+
+		test("explains which permission to check when reading a Worker version returns HTTP 403", async () => {
+			const createdOn = new Date().toISOString();
+			fetchMock.mockImplementation(async (url) => {
+				if (url.pathname.endsWith("/versions")) {
+					return Response.json({
+						success: true,
+						result: {
+							items:
+								url.searchParams.get("page") === "1"
+									? [{ id: "previous", metadata: { created_on: createdOn } }]
+									: [],
+						},
+					});
+				}
+				return Response.json(
+					{ success: false, errors: [{ code: 10000, message: "Permission denied" }] },
+					{ status: 403 }
+				);
+			});
+
+			await expect(getMapping()).rejects.toThrow(
+				"Skew protection could not read Worker versions (HTTP 403). Check that CF_WORKERS_SCRIPTS_API_TOKEN is valid and grants Workers Scripts:Read for CF_ACCOUNT_ID."
+			);
+		});
+
+		test("handles HTTP 404 from listing Worker versions as a first deployment", async () => {
+			mockApiFailure(404, "Worker not found", 10007);
+
+			await expect(getMapping()).resolves.toEqual({ "deployment-id": CURRENT_VERSION_ID });
+			expect(fetchMock).toHaveBeenCalledOnce();
+		});
+
+		test("preserves other Cloudflare API errors", async () => {
+			mockApiFailure(400, "Bad request");
+
+			await expect(getMapping()).rejects.toThrow(
+				"Cloudflare API request failed with status 400: Bad request [code: 10000]"
+			);
+		});
 	});
 
 	describe("listWorkerVersions", () => {
