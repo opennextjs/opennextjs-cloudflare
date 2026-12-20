@@ -26,6 +26,47 @@ describe("cache purge requests", () => {
 			expect(error).not.toHaveBeenCalled();
 		});
 
+		it("sends at most 100 tags per request", async () => {
+			// The Cloudflare API rejects a purge request with more than 100 tags.
+			const fetchMock = vi.fn().mockImplementation(async (_url: string, init: { body: string }) => {
+				const { tags } = JSON.parse(init.body) as { tags: string[] };
+				return tags.length > 100
+					? Response.json({ success: false, errors: [{ code: 1000, message: "too many tags" }] })
+					: Response.json({ success: true, errors: [] });
+			});
+			vi.stubGlobal("fetch", fetchMock);
+			const tags = Array.from({ length: 250 }, (_, i) => `tag-${i}`);
+
+			await expect(requestPurgeCacheByTags(env, tags)).resolves.toEqual({ status: "purge-success" });
+
+			const sent = fetchMock.mock.calls.map(([, init]) => (JSON.parse(init.body) as { tags: string[] }).tags);
+			expect(sent.map((batch) => batch.length)).toEqual([100, 100, 50]);
+			expect(sent.flat()).toEqual(tags);
+		});
+
+		it("sends no request for an empty tag list", async () => {
+			const fetchMock = vi.fn();
+			vi.stubGlobal("fetch", fetchMock);
+
+			await expect(requestPurgeCacheByTags(env, [])).resolves.toEqual({ status: "purge-success" });
+			expect(fetchMock).not.toHaveBeenCalled();
+		});
+
+		it("stops at the first failing batch", async () => {
+			const fetchMock = vi
+				.fn()
+				.mockResolvedValueOnce(Response.json({ success: true, errors: [] }))
+				.mockResolvedValueOnce(new Response(null, { status: 429 }));
+			vi.stubGlobal("fetch", fetchMock);
+			const tags = Array.from({ length: 250 }, (_, i) => `tag-${i}`);
+
+			await expect(requestPurgeCacheByTags(env, tags)).resolves.toEqual({
+				status: "rate-limit-exceeded",
+				message: expect.any(String),
+			});
+			expect(fetchMock).toHaveBeenCalledTimes(2);
+		});
+
 		it("reports missing credentials without logging", async () => {
 			await expect(requestPurgeCacheByTags({} as CloudflareEnv, ["tag"])).resolves.toEqual({
 				status: "missing-credentials",

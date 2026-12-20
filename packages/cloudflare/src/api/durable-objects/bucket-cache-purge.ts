@@ -1,10 +1,8 @@
 import { DurableObject } from "cloudflare:workers";
 
-import { internalPurgeCacheByTags } from "../overrides/internal.js";
+import { internalPurgeCacheByTags, MAX_NUMBER_OF_TAGS_PER_PURGE } from "../overrides/internal.js";
 
 const DEFAULT_BUFFER_TIME_IN_SECONDS = 5;
-// https://developers.cloudflare.com/cache/how-to/purge-cache/#hostname-tag-prefix-url-and-purge-everything-limits
-const MAX_NUMBER_OF_TAGS_PER_PURGE = 100;
 
 /** Determines whether the alarm should load another batch or request a retry. */
 export type CachePurgeAction = "continue" | "retry";

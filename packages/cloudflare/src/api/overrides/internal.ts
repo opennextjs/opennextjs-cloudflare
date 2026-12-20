@@ -55,7 +55,17 @@ export type PurgeCacheResult =
 	| { status: Exclude<PurgeCacheStatus, "purge-success">; message: string };
 
 /**
+ * Maximum number of tags in one Cloudflare cache purge request.
+ *
+ * @see https://developers.cloudflare.com/cache/how-to/purge-cache/#hostname-tag-prefix-url-and-purge-everything-limits
+ */
+export const MAX_NUMBER_OF_TAGS_PER_PURGE = 100;
+
+/**
  * Requests a Cloudflare cache purge for the provided tags without logging failures.
+ *
+ * The tags are sent in batches of at most `MAX_NUMBER_OF_TAGS_PER_PURGE`, one request after the other.
+ * The first batch that fails ends the purge and its failure is returned.
  *
  * Callers are responsible for reporting failures, either by logging or by rejecting.
  *
@@ -64,6 +74,16 @@ export type PurgeCacheResult =
  * @returns The purge status and, on failure, a description of the error.
  */
 export async function requestPurgeCacheByTags(env: CloudflareEnv, tags: string[]): Promise<PurgeCacheResult> {
+	for (let i = 0; i < tags.length; i += MAX_NUMBER_OF_TAGS_PER_PURGE) {
+		const result = await requestPurgeCacheBatch(env, tags.slice(i, i + MAX_NUMBER_OF_TAGS_PER_PURGE));
+		if (result.status !== "purge-success") {
+			return result;
+		}
+	}
+	return { status: "purge-success" };
+}
+
+async function requestPurgeCacheBatch(env: CloudflareEnv, tags: string[]): Promise<PurgeCacheResult> {
 	if (!env.CACHE_PURGE_ZONE_ID || !env.CACHE_PURGE_API_TOKEN) {
 		return {
 			status: "missing-credentials",
