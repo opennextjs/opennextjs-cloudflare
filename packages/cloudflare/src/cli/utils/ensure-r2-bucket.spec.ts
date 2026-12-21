@@ -1,8 +1,10 @@
+import logger from "@opennextjs/aws/logger.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { runWrangler } from "../commands/utils/run-wrangler.js";
 import { askAccountSelection } from "./ask-account-selection.js";
 import { ensureR2Bucket } from "./ensure-r2-bucket.js";
+import { isNonInteractiveOrCI } from "./is-interactive.js";
 
 const fetchMock = vi.fn<(url: URL, init: RequestInit) => Promise<Response>>();
 
@@ -18,12 +20,31 @@ vi.mock("./ask-account-selection.js", () => ({
 	askAccountSelection: vi.fn(),
 }));
 
+vi.mock("@opennextjs/aws/logger.js", () => ({
+	default: { debug: vi.fn(), error: vi.fn(), info: vi.fn(), warn: vi.fn() },
+}));
+
+vi.mock("./is-interactive.js", () => ({
+	isNonInteractiveOrCI: vi.fn(() => false),
+}));
+
 function success(result: unknown) {
 	return Response.json({ success: true, errors: [], result });
 }
 
 function failure(status: number, message: string) {
 	return Response.json({ success: false, errors: [{ code: 10000, message }], result: null }, { status });
+}
+
+function mockAccounts(accounts: { id: string; name: string }[]) {
+	fetchMock.mockImplementation(async (url) =>
+		url.pathname.endsWith("/accounts")
+			? Response.json({
+					success: true,
+					result: url.searchParams.get("page") === "1" ? accounts : [],
+				})
+			: success({})
+	);
 }
 
 function mockToken() {
@@ -36,7 +57,13 @@ function mockToken() {
 
 describe("ensureR2Bucket", () => {
 	beforeEach(() => {
+		vi.clearAllMocks();
+		vi.mocked(isNonInteractiveOrCI).mockReturnValue(false);
 		vi.stubEnv("CLOUDFLARE_ACCOUNT_ID", "test-account-id");
+		vi.stubEnv("CF_ACCOUNT_ID", "");
+		vi.stubEnv("CLOUDFLARE_API_TOKEN", "");
+		vi.stubEnv("CLOUDFLARE_API_KEY", "");
+		vi.stubEnv("CLOUDFLARE_EMAIL", "");
 		vi.stubGlobal("fetch", fetchMock);
 		fetchMock.mockImplementation(async () => success({}));
 	});
@@ -167,5 +194,136 @@ describe("ensureR2Bucket", () => {
 			"/client/v4/accounts/acc%2Fid/r2/buckets/my%2Fbucket%3Fname"
 		);
 		expect(fetchMock.mock.calls[1]![0].pathname).toBe("/client/v4/accounts/acc%2Fid/r2/buckets");
+	});
+
+	it("uses CLOUDFLARE_API_TOKEN without spawning wrangler", async () => {
+		vi.stubEnv("CLOUDFLARE_API_TOKEN", "env-token");
+
+		await expect(ensureR2Bucket("/tmp/app", "test-bucket")).resolves.toEqual({
+			success: true,
+			bucketName: "test-bucket",
+		});
+		expect(runWrangler).not.toHaveBeenCalled();
+		expect(fetchMock.mock.calls[0]![1].headers).toMatchObject({ Authorization: "Bearer env-token" });
+	});
+
+	it("uses CLOUDFLARE_API_KEY and CLOUDFLARE_EMAIL without spawning wrangler", async () => {
+		vi.stubEnv("CLOUDFLARE_API_KEY", "env-key");
+		vi.stubEnv("CLOUDFLARE_EMAIL", "env@example.com");
+
+		await expect(ensureR2Bucket("/tmp/app", "test-bucket")).resolves.toEqual({
+			success: true,
+			bucketName: "test-bucket",
+		});
+		expect(runWrangler).not.toHaveBeenCalled();
+		expect(fetchMock.mock.calls[0]![1].headers).toMatchObject({
+			"X-Auth-Key": "env-key",
+			"X-Auth-Email": "env@example.com",
+		});
+	});
+
+	it("prefers the global API key and email over the API token, like wrangler", async () => {
+		vi.stubEnv("CLOUDFLARE_API_TOKEN", "env-token");
+		vi.stubEnv("CLOUDFLARE_API_KEY", "env-key");
+		vi.stubEnv("CLOUDFLARE_EMAIL", "env@example.com");
+
+		await expect(ensureR2Bucket("/tmp/app", "test-bucket")).resolves.toEqual({
+			success: true,
+			bucketName: "test-bucket",
+		});
+		expect(runWrangler).not.toHaveBeenCalled();
+		expect(fetchMock.mock.calls[0]![1].headers).toMatchObject({
+			"X-Auth-Key": "env-key",
+			"X-Auth-Email": "env@example.com",
+		});
+		expect(fetchMock.mock.calls[0]![1].headers).not.toHaveProperty("Authorization");
+	});
+
+	it("falls back to `wrangler login` and logs at debug level when wrangler prints nothing (interactive)", async () => {
+		vi.mocked(runWrangler)
+			.mockReturnValueOnce({ success: true, stdout: "", stderr: "" })
+			.mockReturnValueOnce({ success: true, stdout: "", stderr: "" })
+			.mockReturnValueOnce({
+				success: true,
+				stdout: JSON.stringify({ type: "oauth", token: "login-token" }),
+				stderr: "",
+			});
+
+		await expect(ensureR2Bucket("/tmp/app", "test-bucket")).resolves.toEqual({
+			success: true,
+			bucketName: "test-bucket",
+		});
+		expect(runWrangler).toHaveBeenCalledWith(expect.anything(), ["login"], expect.anything());
+		expect(logger.debug).toHaveBeenCalledWith(expect.stringContaining("printed nothing"));
+		expect(fetchMock.mock.calls[0]![1].headers).toMatchObject({ Authorization: "Bearer login-token" });
+	});
+
+	it("does not run `wrangler login` and logs an error in non-interactive environments", async () => {
+		vi.mocked(runWrangler).mockReturnValue({ success: true, stdout: "", stderr: "" });
+		vi.mocked(isNonInteractiveOrCI).mockReturnValue(true);
+
+		const result = await ensureR2Bucket("/tmp/app", "test-bucket");
+
+		expect(result).toMatchObject({ success: false, error: expect.stringContaining("CLOUDFLARE_API_TOKEN") });
+		expect(runWrangler).toHaveBeenCalledTimes(1);
+		expect(runWrangler).not.toHaveBeenCalledWith(expect.anything(), ["login"], expect.anything());
+		expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining("CLOUDFLARE_API_TOKEN"));
+		expect(fetchMock).not.toHaveBeenCalled();
+	});
+
+	it("does not leak the wrangler output when it is not valid JSON", async () => {
+		vi.mocked(runWrangler).mockReturnValue({ success: true, stdout: "oops secret-token", stderr: "" });
+		vi.mocked(isNonInteractiveOrCI).mockReturnValue(true);
+
+		await expect(ensureR2Bucket("/tmp/app", "test-bucket")).resolves.toMatchObject({ success: false });
+		expect(logger.debug).toHaveBeenCalledWith(expect.stringContaining("as JSON"));
+		for (const call of vi.mocked(logger.debug).mock.calls) {
+			expect(String(call[0])).not.toContain("secret-token");
+		}
+	});
+
+	it("does not leak the wrangler output when the command fails", async () => {
+		vi.mocked(runWrangler).mockReturnValue({ success: false, stdout: "", stderr: "secret-token" });
+		vi.mocked(isNonInteractiveOrCI).mockReturnValue(true);
+
+		await expect(ensureR2Bucket("/tmp/app", "test-bucket")).resolves.toMatchObject({ success: false });
+		expect(logger.debug).toHaveBeenCalledWith(expect.stringContaining("failed"));
+		for (const call of vi.mocked(logger.debug).mock.calls) {
+			expect(String(call[0])).not.toContain("secret-token");
+		}
+	});
+
+	it("does not prompt for an account in non-interactive environments", async () => {
+		vi.stubEnv("CLOUDFLARE_ACCOUNT_ID", "");
+		vi.stubEnv("CLOUDFLARE_API_TOKEN", "env-token");
+		vi.mocked(isNonInteractiveOrCI).mockReturnValue(true);
+		mockAccounts([
+			{ id: "account-1", name: "Account 1" },
+			{ id: "account-2", name: "Account 2" },
+		]);
+
+		await expect(ensureR2Bucket("/tmp/app", "test-bucket")).resolves.toEqual({
+			success: false,
+			error: expect.stringContaining("CLOUDFLARE_ACCOUNT_ID"),
+		});
+		expect(askAccountSelection).not.toHaveBeenCalled();
+	});
+
+	it("prompts for an account in interactive environments", async () => {
+		vi.stubEnv("CLOUDFLARE_ACCOUNT_ID", "");
+		vi.stubEnv("CLOUDFLARE_API_TOKEN", "env-token");
+		mockAccounts([
+			{ id: "account-1", name: "Account 1" },
+			{ id: "account-2", name: "Account 2" },
+		]);
+		vi.mocked(askAccountSelection).mockResolvedValue("account-2");
+
+		await expect(ensureR2Bucket("/tmp/app", "test-bucket")).resolves.toEqual({
+			success: true,
+			bucketName: "test-bucket",
+		});
+		expect(fetchMock.mock.calls.at(-1)![0].pathname).toBe(
+			"/client/v4/accounts/account-2/r2/buckets/test-bucket"
+		);
 	});
 });

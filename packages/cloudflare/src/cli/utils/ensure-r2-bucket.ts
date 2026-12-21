@@ -1,4 +1,5 @@
 import { findPackagerAndRoot } from "@opennextjs/aws/build/helper.js";
+import logger from "@opennextjs/aws/logger.js";
 
 import { type PackagerDetails, runWrangler } from "../commands/utils/run-wrangler.js";
 import { askAccountSelection } from "./ask-account-selection.js";
@@ -8,6 +9,7 @@ import {
 	cloudflareFetch,
 	cloudflareFetchPages,
 } from "./cloudflare-api.js";
+import { isNonInteractiveOrCI } from "./is-interactive.js";
 
 function getErrorMessage(error: unknown): string {
 	return error instanceof Error ? error.message : String(error);
@@ -16,17 +18,38 @@ function getErrorMessage(error: unknown): string {
 /**
  * Gets the authentication credentials for Cloudflare API calls.
  *
- * Uses `wrangler auth token --json` which checks the following sources in order:
- * 1. CLOUDFLARE_API_TOKEN environment variable
- * 2. CLOUDFLARE_API_KEY + CLOUDFLARE_EMAIL environment variables
- * 3. OAuth token from `wrangler login`
+ * Checks the following sources in order:
+ * 1. CLOUDFLARE_API_KEY + CLOUDFLARE_EMAIL environment variables (the global API key)
+ * 2. CLOUDFLARE_API_TOKEN environment variable
+ * 3. `wrangler auth token --json` (e.g. OAuth token from `wrangler login`)
+ *
+ * The global API key comes before the API token, like in wrangler, so this code and the wrangler
+ * commands of `populate-cache` authenticate the same way when both are set.
+ *
+ * The environment variables are read directly instead of going through wrangler, because wrangler
+ * versions older than 4.152.0 print nothing with a stricter `WRANGLER_LOG`.
  *
  * @param options The build options containing packager and monorepo root
  * @returns The auth credentials if available, undefined otherwise
  */
 function getAuthCredentials(options: PackagerDetails): CloudflareAuth | undefined {
+	if (process.env.CLOUDFLARE_API_KEY && process.env.CLOUDFLARE_EMAIL) {
+		return { apiKey: process.env.CLOUDFLARE_API_KEY, apiEmail: process.env.CLOUDFLARE_EMAIL };
+	}
+
+	if (process.env.CLOUDFLARE_API_TOKEN) {
+		return { apiToken: process.env.CLOUDFLARE_API_TOKEN };
+	}
+
 	const result = runWrangler(options, ["auth", "token", "--json"], { logging: "none" });
 	if (!result.success) {
+		// The output is not logged as it may contain a credential.
+		logger.debug("`wrangler auth token --json` failed");
+		return undefined;
+	}
+
+	if (!result.stdout.trim()) {
+		logger.debug("`wrangler auth token --json` succeeded but printed nothing on stdout");
 		return undefined;
 	}
 
@@ -43,8 +66,10 @@ function getAuthCredentials(options: PackagerDetails): CloudflareAuth | undefine
 		if (json.token) {
 			return { apiToken: json.token };
 		}
+		logger.debug("`wrangler auth token --json` output did not contain a token");
 	} catch {
-		/* empty */
+		// The parse error could echo fragments of the output, which may contain a credential.
+		logger.debug("Could not parse the output of `wrangler auth token --json` as JSON");
 	}
 
 	return undefined;
@@ -56,6 +81,7 @@ function getAuthCredentials(options: PackagerDetails): CloudflareAuth | undefine
  * Tries the following sources in order:
  * 1. CLOUDFLARE_ACCOUNT_ID or CF_ACCOUNT_ID environment variable
  * 2. List accounts using the API, returning the sole account or prompting to choose if multiple exist
+ *    (the prompt is only shown in interactive environments)
  *
  * @param auth The Cloudflare API credentials
  * @returns The account ID if available, undefined otherwise
@@ -84,6 +110,12 @@ async function getAccountId(auth: CloudflareAuth): Promise<string | undefined> {
 			return accounts[0].id;
 		}
 
+		if (isNonInteractiveOrCI()) {
+			// The selection prompt would hang waiting for input.
+			logger.debug(`Found ${accounts.length} Cloudflare accounts but cannot prompt for a selection`);
+			return undefined;
+		}
+
 		return await askAccountSelection(accounts);
 	} catch {
 		/* empty */
@@ -106,7 +138,8 @@ function wranglerLogin(options: PackagerDetails): boolean {
 /**
  * Creates an R2 bucket if it doesn't already exist.
  *
- * If no auth credentials are available, falls back to wrangler login for OAuth authentication.
+ * If no auth credentials are available, falls back to wrangler login for OAuth authentication
+ * (only in interactive environments, an error is returned otherwise).
  *
  * @param projectDir The project directory to detect the package manager
  * @param bucketName The name of the R2 bucket to create
@@ -124,6 +157,14 @@ export async function ensureR2Bucket(
 
 		let authCredentials = getAuthCredentials(options);
 
+		if (!authCredentials && isNonInteractiveOrCI()) {
+			// `wrangler login` would hang waiting for a browser flow.
+			const error =
+				"No Cloudflare credentials found. Set `CLOUDFLARE_API_TOKEN` (or `CLOUDFLARE_API_KEY` and `CLOUDFLARE_EMAIL`) to create the R2 bucket in a non-interactive environment.";
+			logger.warn(error);
+			return { success: false, error };
+		}
+
 		// If no credentials available, fall back to wrangler login
 		if (!authCredentials) {
 			const loginSuccess = wranglerLogin(options);
@@ -140,7 +181,10 @@ export async function ensureR2Bucket(
 
 		const accountId = await getAccountId(authCredentials);
 		if (!accountId) {
-			return { success: false, error: "Could not determine Cloudflare account ID" };
+			return {
+				success: false,
+				error: "Could not determine Cloudflare account ID, set `CLOUDFLARE_ACCOUNT_ID` to select the account",
+			};
 		}
 
 		const bucketsPath = `/accounts/${encodeURIComponent(accountId)}/r2/buckets`;
