@@ -75,7 +75,10 @@ export function compileIncludedFiles(
 					nodir: true,
 					dot: true,
 					windowsPathsNoEscape: true,
-				}).map((file) => normalizePath(file));
+				})
+					// `nodir` keeps the symbolic links to directories.
+					.filter((file) => fs.statSync(path.join(buildOpts.appPath, file)).isFile())
+					.map((file) => normalizePath(file));
 
 	if (patterns.length > 0 && listed.length === 0) {
 		logger.warn(`No files match \`cloudflare.includeFiles\`: ${patterns.join(", ")}`);

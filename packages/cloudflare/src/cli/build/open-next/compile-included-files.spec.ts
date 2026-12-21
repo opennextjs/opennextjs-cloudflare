@@ -58,6 +58,21 @@ describe("compileIncludedFiles", () => {
 		expect(existsSync(includedDir)).toBe(false);
 	});
 
+	test("ignores the symbolic links to directories", () => {
+		mockFs({
+			"/repo/apps/web/assets": {
+				"font.ttf": Buffer.from([0, 1, 0, 0]),
+				icons: mockFs.symlink({ path: "/repo/apps/web/icons" }),
+			},
+			"/repo/apps/web/icons": { "icon.svg": "<svg/>" },
+		});
+
+		const modulePath = compileIncludedFiles(getBuildOpts(["assets/*"]), outputPath);
+
+		expect(readdirSync(includedDir).sort()).toEqual(["0.bin", "index.mjs"]);
+		expect(readFileSync(modulePath!, "utf8")).toContain(`"assets/font.ttf": file0,`);
+	});
+
 	test("copies the matching files as data modules and generates the module", () => {
 		const modulePath = compileIncludedFiles(getBuildOpts(["assets/*.{ttf,png}", "content/**"]), outputPath);
 
