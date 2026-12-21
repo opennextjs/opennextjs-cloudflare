@@ -4,7 +4,7 @@ import type yargs from "yargs";
 import { DEPLOYMENT_MAPPING_ENV_NAME } from "../templates/skew-protection.js";
 import { populateCache, withPopulateCacheOptions } from "./populate-cache.js";
 import { getDeploymentMapping } from "./skew-protection.js";
-import { getEnvFromPlatformProxy, quoteShellMeta } from "./utils/helpers.js";
+import { getEnvFromWranglerConfig, quoteShellMeta } from "./utils/helpers.js";
 import { runWrangler } from "./utils/run-wrangler.js";
 import type { WithWranglerArgs } from "./utils/utils.js";
 import {
@@ -30,13 +30,7 @@ export async function deployCommand(
 
 	const wranglerConfig = await readWranglerConfig(args);
 
-	const envVars = await getEnvFromPlatformProxy(
-		{
-			configPath: args.wranglerConfigPath,
-			environment: args.env,
-		},
-		buildOpts
-	);
+	const envVars = await getEnvFromWranglerConfig(wranglerConfig, args.env, buildOpts);
 
 	await populateCache(
 		buildOpts,

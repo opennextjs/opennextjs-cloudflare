@@ -43,7 +43,7 @@ import { ensureR2Bucket } from "../utils/ensure-r2-bucket.js";
 import { normalizePath } from "../utils/normalize-path.js";
 import { MIN_WRANGLER_COMPATIBILITY_DATE } from "../utils/wrangler-version.js";
 import type { R2Response } from "../workers/r2-cache-types.js";
-import { getEnvFromPlatformProxy, quoteShellMeta, type WorkerEnvVar } from "./utils/helpers.js";
+import { getEnvFromWranglerConfig, quoteShellMeta, type WorkerEnvVar } from "./utils/helpers.js";
 import type { WranglerTarget } from "./utils/run-wrangler.js";
 import { runWrangler } from "./utils/run-wrangler.js";
 import type { WithWranglerArgs } from "./utils/utils.js";
@@ -80,13 +80,7 @@ async function populateCacheCommand(
 	const buildOpts = getNormalizedOptions(config);
 
 	const wranglerConfig = await readWranglerConfig(args);
-	const envVars = await getEnvFromPlatformProxy(
-		{
-			configPath: args.wranglerConfigPath,
-			environment: args.env,
-		},
-		buildOpts
-	);
+	const envVars = await getEnvFromWranglerConfig(wranglerConfig, args.env, buildOpts);
 
 	await populateCache(
 		buildOpts,
