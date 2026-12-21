@@ -23,6 +23,7 @@ import { compileSkewProtection } from "./open-next/compile-skew-protection.js";
 import { compileDurableObjects } from "./open-next/compileDurableObjects.js";
 import { createServerBundle } from "./open-next/createServerBundle.js";
 import { ensureAssetsConfig } from "./utils/ensure-assets-config.js";
+import { ensureCacheBindings } from "./utils/ensure-cache-bindings.js";
 import { ensureQueueConfig } from "./utils/ensure-queue-config.js";
 import { useNodeMiddleware } from "./utils/middleware.js";
 import { usesCacheComponents } from "./utils/next-config.js";
@@ -76,6 +77,7 @@ export async function build(
 	}
 	ensureAssetsConfig(wranglerConfig.assets);
 	ensureQueueConfig(wranglerConfig);
+	await ensureCacheBindings(config, wranglerConfig);
 
 	// Clean the output directory before building the Next app.
 	buildHelper.initOutputDir(options);

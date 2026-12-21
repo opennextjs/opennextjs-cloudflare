@@ -3,8 +3,10 @@ import { IgnorableError } from "@opennextjs/aws/utils/error.js";
 
 import { getCloudflareContext } from "../../cloudflare-context.js";
 
+export const NAME = "durable-queue";
+
 export default {
-	name: "durable-queue",
+	name: NAME,
 	send: async (msg: QueueMessage) => {
 		const durableObject = getCloudflareContext().env.NEXT_CACHE_DO_QUEUE;
 		if (!durableObject) throw new IgnorableError("No durable object binding for cache revalidation");
