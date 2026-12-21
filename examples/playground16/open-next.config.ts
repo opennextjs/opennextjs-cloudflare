@@ -12,6 +12,8 @@ export default {
 	// Exercise a custom build output path: Next.js emits to `.cache/.next` (see `distDir`) and OpenNext to `.cache/.open-next`.
 	buildOutputPath: ".cache",
 	cloudflare: {
+		// Read by `app/api/read-file/route.ts`
+		includeFiles: ["data/*.txt"],
 		skewProtection: {
 			enabled: false,
 		},

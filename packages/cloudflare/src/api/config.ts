@@ -155,6 +155,21 @@ interface OpenNextConfig extends AwsOpenNextConfig {
 		useWorkerdCondition?: boolean;
 
 		/**
+		 * Files of the application to make readable through `node:fs` in the Worker.
+		 *
+		 * There is no file system with the files of the application on Workers, so code like
+		 * `readFile(join(process.cwd(), "assets/font.ttf"))` (the way to load a font for `ImageResponse`
+		 * on the Node.js runtime) fails unless the file is listed here.
+		 *
+		 * The glob patterns are relative to the application directory. The files are added to the
+		 * Worker and count towards its size limit.
+		 *
+		 * @example ["assets/*.ttf"]
+		 * @default []
+		 */
+		includeFiles?: string[];
+
+		/**
 		 * Disable throwing an error when the config validation fails.
 		 * This is useful for overriding some of the default provided by cloudflare.
 		 * **USE AT YOUR OWN RISK**

@@ -12,6 +12,7 @@ import { globSync } from "glob";
 import { getOpenNextConfig } from "../../api/config.js";
 import type { ProjectOptions } from "../project-options.js";
 import { normalizePath } from "../utils/normalize-path.js";
+import { compileIncludedFiles } from "./open-next/compile-included-files.js";
 import { patchVercelOgLibrary } from "./patches/ast/patch-vercel-og-library.js";
 import { patchWebpackRuntime } from "./patches/ast/webpack-runtime.js";
 import { inlineDynamicRequires } from "./patches/plugins/dynamic-requires.js";
@@ -125,6 +126,7 @@ export async function bundleServer(buildOpts: BuildOptions, projectOpts: Project
 			ignore: buildOpts.config.middleware?.external ? "middleware.js.nft.json" : [],
 		}),
 	});
+	const includedFilesModule = compileIncludedFiles(buildOpts, outputPath);
 	const packagePath = getPackagePath(buildOpts);
 	const openNextServer = path.join(outputPath, packagePath, `index.mjs`);
 	const openNextServerBundle = path.join(outputPath, packagePath, `handler.mjs`);
@@ -178,6 +180,8 @@ export async function bundleServer(buildOpts: BuildOptions, projectOpts: Project
 			updater.plugin,
 		] as Plugin[],
 		external: serverExternals,
+		// Evaluated first, so that `node:fs` is patched before any code reads a file.
+		inject: includedFilesModule ? [includedFilesModule] : [],
 		alias: getShimAliases(path.join(outputDir, "cloudflare-templates/shims"), useOg),
 		define: {
 			// config file used by Next.js, see: https://github.com/vercel/next.js/blob/68a7128/packages/next/src/build/utils.ts#L2137-L2139
