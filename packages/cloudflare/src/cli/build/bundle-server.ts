@@ -116,17 +116,15 @@ export async function bundleServer(buildOpts: BuildOptions, projectOpts: Project
 	await patchWebpackRuntime(path.join(dotNextPath, "server"));
 
 	const outputPath = path.join(outputDir, "server-functions", "default");
-	const useOg = patchVercelOgLibrary(buildOpts, {
-		outputDir: outputPath,
-		traceFiles: globSync("**/*.nft.json", {
-			cwd: path.join(buildOpts.appBuildOutputPath, ".next/server"),
-			absolute: true,
-			windowsPathsNoEscape: true,
-			// External middleware has its own bundle and must not enable OG in the server bundle.
-			ignore: buildOpts.config.middleware?.external ? "middleware.js.nft.json" : [],
-		}),
+	const traceFiles = globSync("**/*.nft.json", {
+		cwd: path.join(buildOpts.appBuildOutputPath, ".next/server"),
+		absolute: true,
+		windowsPathsNoEscape: true,
+		// External middleware has its own bundle and must not enable OG in the server bundle.
+		ignore: buildOpts.config.middleware?.external ? "middleware.js.nft.json" : [],
 	});
-	const includedFilesModule = compileIncludedFiles(buildOpts, outputPath);
+	const useOg = patchVercelOgLibrary(buildOpts, { outputDir: outputPath, traceFiles });
+	const includedFilesModule = compileIncludedFiles(buildOpts, outputPath, traceFiles);
 	const packagePath = getPackagePath(buildOpts);
 	const openNextServer = path.join(outputPath, packagePath, `index.mjs`);
 	const openNextServerBundle = path.join(outputPath, packagePath, `handler.mjs`);
