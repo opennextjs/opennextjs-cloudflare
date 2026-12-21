@@ -84,6 +84,7 @@ function initRuntime() {
 				getRequestScope: () => cloudflareContextALS.getStore(),
 				// Reading a body completes on the next turn of the event loop, after the pending microtasks.
 				yieldToEventLoop: () => new Response(oneByte).arrayBuffer(),
+				captureAsyncContext: () => AsyncLocalStorage.snapshot(),
 			})
 		);
 	}

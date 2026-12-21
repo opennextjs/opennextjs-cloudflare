@@ -24,6 +24,7 @@ function setup(overrides: Partial<Parameters<typeof createFastSetImmediate>[0]> 
 		nativeSetImmediate,
 		nativeClearImmediate,
 		yieldToEventLoop,
+		captureAsyncContext: () => AsyncLocalStorage.snapshot(),
 		...overrides,
 	});
 	return { ...fast, nativeSetImmediate, nativeClearImmediate, yieldToEventLoop };
@@ -147,6 +148,25 @@ describe("createFastSetImmediate", () => {
 				storage.run("request", () => setImmediate(() => resolve(storage.getStore())));
 			});
 			expect(store).toBe("request");
+		})
+	);
+
+	test(
+		"runs each callback in its own async context when the triggers fire out of order",
+		inRequest(async () => {
+			// The trigger of the first immediate fires last.
+			const delays = [10, 0];
+			const { setImmediate } = setup({
+				yieldToEventLoop: () => new Promise<void>((resolve) => setTimeout(resolve, delays.shift())),
+			});
+			const storage = new AsyncLocalStorage<string>();
+			const stores: unknown[] = [];
+
+			storage.run("a", () => setImmediate(() => stores.push(storage.getStore())));
+			storage.run("b", () => setImmediate(() => stores.push(storage.getStore())));
+			await flush();
+
+			expect(stores).toEqual(["a", "b"]);
 		})
 	);
 

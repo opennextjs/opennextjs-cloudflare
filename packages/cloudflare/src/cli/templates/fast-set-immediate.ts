@@ -11,12 +11,15 @@
  *   by a callback run before the next callback),
  * - callbacks run after the pending microtasks and after the event loop had a chance to make
  *   progress on I/O (`yieldToEventLoop`),
- * - callbacks run in the async context (`AsyncLocalStorage`) of the `setImmediate` call.
+ * - each callback runs in the async context (`AsyncLocalStorage`) of its `setImmediate` call.
  */
 
 type Callback = (...args: unknown[]) => void;
 
 type NativeImmediate = unknown;
+
+/** Runs a function in a captured async context, see `AsyncLocalStorage.snapshot()`. */
+type RunInAsyncContext = (fn: Callback, ...args: unknown[]) => void;
 
 export type FastSetImmediateOptions = {
 	/** The `setImmediate` of the runtime, used as a fallback. */
@@ -37,6 +40,13 @@ export type FastSetImmediateOptions = {
 	 */
 	yieldToEventLoop: () => Promise<unknown>;
 	/**
+	 * Captures the current async context, i.e. `AsyncLocalStorage.snapshot`.
+	 *
+	 * A trigger runs the oldest immediate of the request, which is not always the one it was created
+	 * for. The context of each immediate is captured so that its callback never runs in the context of another one.
+	 */
+	captureAsyncContext: () => RunInAsyncContext;
+	/**
 	 * One in every `nativeInterval` immediates is triggered by the native implementation.
 	 *
 	 * It guarantees that code polling with `setImmediate` regularly waits for a real timer, should
@@ -49,10 +59,12 @@ export type FastSetImmediateOptions = {
 export class FastImmediate {
 	callback: Callback | null;
 	args: unknown[];
+	runInAsyncContext: RunInAsyncContext;
 
-	constructor(callback: Callback, args: unknown[]) {
+	constructor(callback: Callback, args: unknown[], runInAsyncContext: RunInAsyncContext) {
 		this.callback = callback;
 		this.args = args;
+		this.runInAsyncContext = runInAsyncContext;
 	}
 
 	hasRef(): boolean {
@@ -86,6 +98,7 @@ export function createFastSetImmediate(options: FastSetImmediateOptions) {
 		nativeClearImmediate,
 		getRequestScope,
 		yieldToEventLoop,
+		captureAsyncContext,
 		nativeInterval = 128,
 	} = options;
 
@@ -101,9 +114,9 @@ export function createFastSetImmediate(options: FastSetImmediateOptions) {
 		if (!immediate) {
 			return;
 		}
-		const { callback, args } = immediate;
+		const { callback, args, runInAsyncContext } = immediate;
 		immediate[Symbol.dispose]();
-		callback!(...args);
+		runInAsyncContext(callback!, ...args);
 	};
 
 	const setImmediate = (callback: Callback, ...args: unknown[]): FastImmediate => {
@@ -120,7 +133,7 @@ export function createFastSetImmediate(options: FastSetImmediateOptions) {
 		}
 		const trigger = runNext.bind(null, state);
 
-		const immediate = new FastImmediate(callback, args);
+		const immediate = new FastImmediate(callback, args, captureAsyncContext());
 		state.queue.push(immediate);
 
 		state.count = (state.count + 1) % nativeInterval;
@@ -130,7 +143,6 @@ export function createFastSetImmediate(options: FastSetImmediateOptions) {
 		}
 
 		try {
-			// `then` captures the current async context, as `setImmediate` does.
 			void yieldToEventLoop().then(trigger);
 		} catch {
 			nativeSetImmediate(trigger);
