@@ -74,14 +74,19 @@ function initRuntime() {
 
 	// `setImmediate` is a 0 ms timer in workerd and a timer takes at least ~1 ms to fire.
 	// React and Next.js chain ~10 of them to render a page, see `fast-set-immediate.ts`.
-	const oneByte = new Uint8Array(1);
-	const { setImmediate, clearImmediate } = createFastSetImmediate({
-		nativeSetImmediate: globalThis.setImmediate as never,
-		nativeClearImmediate: globalThis.clearImmediate as never,
-		getRequestScope: () => cloudflareContextALS.getStore(),
-		// Reading a body completes on the next turn of the event loop, after the pending microtasks.
-		yieldToEventLoop: () => new Response(oneByte).arrayBuffer(),
-	});
+	if (__FAST_SET_IMMEDIATE__) {
+		const oneByte = new Uint8Array(1);
+		Object.assign(
+			globalThis,
+			createFastSetImmediate({
+				nativeSetImmediate: globalThis.setImmediate as never,
+				nativeClearImmediate: globalThis.clearImmediate as never,
+				getRequestScope: () => cloudflareContextALS.getStore(),
+				// Reading a body completes on the next turn of the event loop, after the pending microtasks.
+				yieldToEventLoop: () => new Response(oneByte).arrayBuffer(),
+			})
+		);
+	}
 
 	const CustomRequest = class extends globalThis.Request {
 		constructor(input: RequestInfo | URL, init?: RequestInit) {
@@ -100,8 +105,6 @@ function initRuntime() {
 
 	Object.assign(globalThis, {
 		Request: CustomRequest,
-		setImmediate,
-		clearImmediate,
 		__BUILD_TIMESTAMP_MS__,
 		__NEXT_BASE_PATH__,
 		__ASSETS_RUN_WORKER_FIRST__,
@@ -160,4 +163,6 @@ declare global {
 	var __DEPLOYMENT_ID__: string;
 	// Next trailingSlash config
 	var __TRAILING_SLASH__: boolean;
+	// Whether `setImmediate` should not wait for a timer
+	var __FAST_SET_IMMEDIATE__: boolean;
 }
