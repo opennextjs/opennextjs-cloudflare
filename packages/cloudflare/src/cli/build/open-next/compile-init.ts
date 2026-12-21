@@ -6,6 +6,8 @@ import type { BuildOptions } from "@opennextjs/aws/build/helper.js";
 import { build } from "esbuild";
 import type { Unstable_Config } from "wrangler";
 
+import { usesCacheComponents } from "../utils/next-config.js";
+
 /**
  * Compiles the initialization code for the workerd runtime
  */
@@ -22,7 +24,9 @@ export async function compileInit(options: BuildOptions, wranglerConfig: Unstabl
 	await build({
 		entryPoints: [initPath],
 		outdir: path.join(options.outputDir, "cloudflare"),
-		bundle: false,
+		// Inline the helpers of the template, the other imports are resolved by wrangler.
+		bundle: true,
+		external: ["./next-env.mjs"],
 		minify: false,
 		format: "esm",
 		target: "esnext",
@@ -33,6 +37,8 @@ export async function compileInit(options: BuildOptions, wranglerConfig: Unstabl
 			__ASSETS_RUN_WORKER_FIRST__: JSON.stringify(wranglerConfig.assets?.run_worker_first ?? false),
 			__DEPLOYMENT_ID__: JSON.stringify(deploymentId),
 			__TRAILING_SLASH__: JSON.stringify(trailingSlash),
+			// The staged renders of Cache Components depend on the relative order of the 0 ms timers and the immediates.
+			__FAST_SET_IMMEDIATE__: JSON.stringify(!usesCacheComponents(nextConfig)),
 		},
 	});
 }

@@ -8,10 +8,11 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import process from "node:process";
 import stream from "node:stream";
 
+import { createFastSetImmediate } from "./fast-set-immediate.js";
 // @ts-expect-error: resolved by wrangler build
 import * as nextEnvVars from "./next-env.mjs";
 
-const cloudflareContextALS = new AsyncLocalStorage();
+const cloudflareContextALS = new AsyncLocalStorage<object>();
 
 // Note: this symbol needs to be kept in sync with `src/api/get-cloudflare-context.ts`
 Object.defineProperty(globalThis, Symbol.for("__cloudflare-context__"), {
@@ -70,6 +71,23 @@ function initRuntime() {
 		}
 		return __original_fetch(input, init);
 	};
+
+	// `setImmediate` is a 0 ms timer in workerd and a timer takes at least ~1 ms to fire.
+	// React and Next.js chain ~10 of them to render a page, see `fast-set-immediate.ts`.
+	if (__FAST_SET_IMMEDIATE__) {
+		const oneByte = new Uint8Array(1);
+		Object.assign(
+			globalThis,
+			createFastSetImmediate({
+				nativeSetImmediate: globalThis.setImmediate as never,
+				nativeClearImmediate: globalThis.clearImmediate as never,
+				getRequestScope: () => cloudflareContextALS.getStore(),
+				// Reading a body completes on the next turn of the event loop, after the pending microtasks.
+				yieldToEventLoop: () => new Response(oneByte).arrayBuffer(),
+				captureAsyncContext: () => AsyncLocalStorage.snapshot(),
+			})
+		);
+	}
 
 	const CustomRequest = class extends globalThis.Request {
 		constructor(input: RequestInfo | URL, init?: RequestInit) {
@@ -146,4 +164,6 @@ declare global {
 	var __DEPLOYMENT_ID__: string;
 	// Next trailingSlash config
 	var __TRAILING_SLASH__: boolean;
+	// Whether `setImmediate` should not wait for a timer
+	var __FAST_SET_IMMEDIATE__: boolean;
 }
