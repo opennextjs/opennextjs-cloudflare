@@ -1,6 +1,7 @@
 import { error } from "@opennextjs/aws/adapters/logger.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import type { OpenNextCloudflareEnv } from "../cloudflare-context.js";
 import { internalPurgeCacheByTags, isRevalidatedResponse, requestPurgeCacheByTags } from "./internal.js";
 
 vi.mock("@opennextjs/aws/adapters/logger.js", () => ({
@@ -8,7 +9,7 @@ vi.mock("@opennextjs/aws/adapters/logger.js", () => ({
 }));
 
 describe("cache purge requests", () => {
-	const env = { CACHE_PURGE_ZONE_ID: "zone", CACHE_PURGE_API_TOKEN: "token" } as CloudflareEnv;
+	const env = { CACHE_PURGE_ZONE_ID: "zone", CACHE_PURGE_API_TOKEN: "token" } as OpenNextCloudflareEnv;
 
 	beforeEach(() => {
 		vi.mocked(error).mockClear();
@@ -27,7 +28,7 @@ describe("cache purge requests", () => {
 		});
 
 		it("reports missing credentials without logging", async () => {
-			await expect(requestPurgeCacheByTags({} as CloudflareEnv, ["tag"])).resolves.toEqual({
+			await expect(requestPurgeCacheByTags({} as OpenNextCloudflareEnv, ["tag"])).resolves.toEqual({
 				status: "missing-credentials",
 				message: expect.any(String),
 			});

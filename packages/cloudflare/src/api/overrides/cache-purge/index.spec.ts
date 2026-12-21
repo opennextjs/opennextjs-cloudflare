@@ -2,7 +2,7 @@ import { error } from "@opennextjs/aws/adapters/logger.js";
 import type { CDNPath } from "@opennextjs/aws/types/overrides.js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { getCloudflareContext } from "../../cloudflare-context.js";
+import { getCloudflareContext, type OpenNextCloudflareEnv } from "../../cloudflare-context.js";
 import { requestPurgeCacheByTags } from "../internal.js";
 import purgeCache from "./index.js";
 
@@ -20,7 +20,7 @@ vi.mock("../internal.js", () => ({
 }));
 
 describe("purgeCache", () => {
-	const env = {} as CloudflareEnv;
+	const env = {} as OpenNextCloudflareEnv;
 
 	beforeEach(() => {
 		vi.mocked(error).mockClear();

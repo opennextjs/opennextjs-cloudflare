@@ -1,13 +1,14 @@
 import type { QueueMessage } from "@opennextjs/aws/types/overrides.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import type { OpenNextCloudflareEnv } from "../cloudflare-context.js";
 import { DOQueueHandler } from "./queue.js";
 
 vi.mock("cloudflare:workers", () => ({
 	DurableObject: class {
 		constructor(
 			public ctx: DurableObjectState,
-			public env: CloudflareEnv
+			public env: OpenNextCloudflareEnv
 		) {}
 	},
 }));
@@ -22,7 +23,7 @@ class TestDOQueueHandler extends DOQueueHandler {
 		string,
 		{ msg: QueueMessage; retryCount: number; nextAlarmMs: number }
 	>;
-	public declare service: NonNullable<CloudflareEnv["WORKER_SELF_REFERENCE"]>;
+	public declare service: NonNullable<OpenNextCloudflareEnv["WORKER_SELF_REFERENCE"]>;
 	public declare readonly maxRevalidations: number;
 	public declare readonly revalidationRetryInterval: number;
 	public declare readonly maxRetries: number;
@@ -145,7 +146,7 @@ const createDurableObjectQueue = async ({
 	headers?: Headers;
 	disableSQLite?: boolean;
 	sql?: ReturnType<typeof createSqlStorage>;
-	env?: Partial<CloudflareEnv>;
+	env?: Partial<OpenNextCloudflareEnv>;
 }) => {
 	let initialization: Promise<unknown> = Promise.resolve();
 	const mockState = {
