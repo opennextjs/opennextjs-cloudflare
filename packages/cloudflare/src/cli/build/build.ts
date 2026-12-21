@@ -24,6 +24,7 @@ import { compileDurableObjects } from "./open-next/compileDurableObjects.js";
 import { createServerBundle } from "./open-next/createServerBundle.js";
 import { ensureAssetsConfig } from "./utils/ensure-assets-config.js";
 import { ensureQueueConfig } from "./utils/ensure-queue-config.js";
+import { ensureFilesReadable } from "./utils/ensure-readable.js";
 import { useNodeMiddleware } from "./utils/middleware.js";
 import { usesCacheComponents } from "./utils/next-config.js";
 import { getVersion } from "./utils/version.js";
@@ -79,6 +80,11 @@ export async function build(
 
 	// Clean the output directory before building the Next app.
 	buildHelper.initOutputDir(options);
+
+	// Docker Desktop for Mac (VirtioFS) can leave the compiled config copied by `initOutputDir`
+	// write-only (0200), which later breaks the esbuild bundling.
+	// See https://github.com/opennextjs/opennextjs-cloudflare/issues/930
+	ensureFilesReadable(options.buildDir);
 
 	if (projectOpts.skipNextBuild) {
 		logger.warn("Skipping Next.js build");
