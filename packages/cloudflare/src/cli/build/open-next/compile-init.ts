@@ -22,7 +22,9 @@ export async function compileInit(options: BuildOptions, wranglerConfig: Unstabl
 	await build({
 		entryPoints: [initPath],
 		outdir: path.join(options.outputDir, "cloudflare"),
-		bundle: false,
+		// Inline the helpers of the template, the other imports are resolved by wrangler.
+		bundle: true,
+		external: ["./next-env.mjs"],
 		minify: false,
 		format: "esm",
 		target: "esnext",
