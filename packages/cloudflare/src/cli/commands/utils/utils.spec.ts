@@ -9,7 +9,12 @@ import { afterAll, beforeEach, describe, expect, it, type MockInstance, vi } fro
 import { askConfirmation } from "../../utils/ask-confirmation.js";
 import { createOpenNextConfigFile, findOpenNextConfig } from "../../utils/create-open-next-config.js";
 import { isNonInteractiveOrCI } from "../../utils/is-interactive.js";
-import { compileConfig, retrieveCompiledConfig, withWranglerPassthroughArgs } from "./utils.js";
+import {
+	compileConfig,
+	getNormalizedOptions,
+	retrieveCompiledConfig,
+	withWranglerPassthroughArgs,
+} from "./utils.js";
 
 const { mockExistsSync } = vi.hoisted(() => ({
 	mockExistsSync: vi.fn(),
@@ -88,7 +93,8 @@ vi.mock("@opennextjs/aws/build/utils.js", () => ({
 }));
 
 // Mock build helper
-vi.mock("@opennextjs/aws/build/helper.js", () => ({
+vi.mock("@opennextjs/aws/build/helper.js", async (importOriginal) => ({
+	compareSemver: (await importOriginal<typeof import("@opennextjs/aws/build/helper.js")>()).compareSemver,
 	normalizeOptions: vi.fn(() => ({})),
 }));
 
@@ -191,6 +197,30 @@ describe("withWranglerPassthroughArgs", () => {
 
 		expect(wranglerArgs).toEqual(['--env=""']);
 	});
+});
+
+describe("getNormalizedOptions", () => {
+	const monorepoRoot = path.join(appDir, "packager");
+
+	it.each([
+		{ packager: "yarn", packageManager: "yarn@4.5.0", expected: "yarn-modern" },
+		{ packager: "yarn", packageManager: "yarn@1.22.22", expected: "yarn" },
+		{ packager: "pnpm", packageManager: "pnpm@10.0.0", expected: "pnpm" },
+		{ packager: "npm", packageManager: undefined, expected: "npm" },
+	] as const)(
+		"should run wrangler with $expected for $packager and packageManager=$packageManager",
+		({ packager, packageManager, expected }) => {
+			fs.mkdirSync(monorepoRoot, { recursive: true });
+			fs.writeFileSync(path.join(monorepoRoot, "package.json"), JSON.stringify({ packageManager }));
+			vi.mocked(normalizeOptions).mockReturnValue({ packager, monorepoRoot } as BuildOptions);
+
+			const options = getNormalizedOptions({ default: {} });
+
+			// The `@opennextjs/aws` options are left untouched.
+			expect(options.packager).toBe(packager);
+			expect(options.packagerDetails).toEqual({ packager: expected, monorepoRoot });
+		}
+	);
 });
 
 describe("retrieveCompiledConfig", () => {

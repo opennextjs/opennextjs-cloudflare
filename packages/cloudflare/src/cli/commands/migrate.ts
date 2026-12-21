@@ -3,18 +3,14 @@ import childProcess from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 
-import {
-	checkRunningInsideNextjsApp,
-	findNextConfig,
-	findPackagerAndRoot,
-	getNextVersion,
-} from "@opennextjs/aws/build/helper.js";
+import { checkRunningInsideNextjsApp, findNextConfig, getNextVersion } from "@opennextjs/aws/build/helper.js";
 import logger from "@opennextjs/aws/logger.js";
 import type yargs from "yargs";
 
 import { askConfirmation } from "../utils/ask-confirmation.js";
 import { createOpenNextConfigFile, findOpenNextConfig } from "../utils/create-open-next-config.js";
 import { createWranglerConfigFile, findWranglerConfig } from "../utils/create-wrangler-config.js";
+import { findPackagerDetails } from "../utils/find-packager.js";
 import { ensureNextjsVersionSupported } from "../utils/nextjs-support.js";
 import { conditionalAppendFileSync } from "./utils/files.js";
 import { printHeaders } from "./utils/utils.js";
@@ -63,8 +59,8 @@ async function migrateCommand(args: { forceInstall: boolean }): Promise<void> {
 		return;
 	}
 
-	const { packager } = findPackagerAndRoot(projectDir);
-	const packageManager = packageManagers[packager];
+	const { packager } = findPackagerDetails(projectDir);
+	const packageManager = packageManagers[packager === "yarn-modern" ? "yarn" : packager];
 
 	printStepTitle("Installing dependencies");
 	try {

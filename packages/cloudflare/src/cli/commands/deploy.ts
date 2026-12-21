@@ -56,7 +56,7 @@ export async function deployCommand(
 	const deploymentMapping = await getDeploymentMapping(buildOpts, config, envVars);
 
 	const result = runWrangler(
-		buildOpts,
+		buildOpts.packagerDetails,
 		[
 			"deploy",
 			...args.wranglerArgs,

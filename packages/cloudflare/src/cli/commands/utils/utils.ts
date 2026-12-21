@@ -4,7 +4,7 @@ import path from "node:path";
 import url from "node:url";
 
 import { compileOpenNextConfig } from "@opennextjs/aws/build/compileConfig.js";
-import { normalizeOptions } from "@opennextjs/aws/build/helper.js";
+import { type BuildOptions, normalizeOptions } from "@opennextjs/aws/build/helper.js";
 import { printHeader, showWarningOnWindows } from "@opennextjs/aws/build/utils.js";
 import logger from "@opennextjs/aws/logger.js";
 import type yargs from "yargs";
@@ -17,8 +17,9 @@ import {
 	findOpenNextConfig,
 	OPEN_NEXT_CONFIG_FILE_NAME,
 } from "../../utils/create-open-next-config.js";
+import { getPackagerDetails } from "../../utils/find-packager.js";
 import { isNonInteractiveOrCI } from "../../utils/is-interactive.js";
-import { getWranglerEnvArgs } from "./run-wrangler.js";
+import { getWranglerEnvArgs, type PackagerDetails } from "./run-wrangler.js";
 
 export type WithWranglerArgs<T = unknown> = T & {
 	// Array of arguments that can be given to wrangler commands, including the `--config` and `--env` args.
@@ -123,20 +124,32 @@ export async function retrieveCompiledConfig() {
 }
 
 /**
+ * The OpenNext build options, with the package manager details used to run wrangler.
+ */
+export type NormalizedOptions = BuildOptions & {
+	/**
+	 * The package manager details to run wrangler with.
+	 *
+	 * Use this rather than `packager`, which reports yarn modern as `"yarn"`.
+	 */
+	packagerDetails: PackagerDetails;
+};
+
+/**
  * Normalize the OpenNext options and set the logging level.
  *
  * @param config
  * @param buildDir Directory to use when building the application
  * @returns Normalized options.
  */
-export function getNormalizedOptions(config: OpenNextConfig, buildDir = nextAppDir) {
+export function getNormalizedOptions(config: OpenNextConfig, buildDir = nextAppDir): NormalizedOptions {
 	const require = createRequire(import.meta.url);
 	const openNextDistDir = path.dirname(require.resolve("@opennextjs/aws/index.js"));
 
 	const options = normalizeOptions(config, openNextDistDir, buildDir);
 	logger.setLevel(options.debug ? "debug" : "info");
 
-	return options;
+	return { ...options, packagerDetails: getPackagerDetails(options) };
 }
 
 /**

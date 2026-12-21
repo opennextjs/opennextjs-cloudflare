@@ -1,12 +1,15 @@
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
-import path from "node:path";
 
-import { compareSemver } from "@opennextjs/aws/build/helper.js";
+/**
+ * The package manager used by a project.
+ *
+ * `yarn-modern` is yarn >= 4.0.0 (as declared by the `packageManager` field), it is run with the `yarn` binary.
+ */
+export type Packager = "npm" | "pnpm" | "yarn" | "yarn-modern" | "bun";
 
 export type PackagerDetails = {
 	/** The name of the package manager. */
-	packager: "npm" | "pnpm" | "yarn" | "bun";
+	packager: Packager;
 	/** The root directory of the monorepo, used to locate package.json. */
 	monorepoRoot: string;
 };
@@ -28,34 +31,17 @@ type WranglerOptions = {
 };
 
 /**
- * Checks the package.json `packageManager` field to determine whether yarn modern is used.
- *
- * @param options Build options.
- * @returns Whether yarn modern is used.
- */
-function isYarnModern(monorepoRoot: string) {
-	const packageJson: { packageManager?: string } = JSON.parse(
-		readFileSync(path.join(monorepoRoot, "package.json"), "utf-8")
-	);
-
-	if (!packageJson.packageManager?.startsWith("yarn")) return false;
-
-	const [, version] = packageJson.packageManager.split("@");
-	return version ? compareSemver(version, ">=", "4.0.0") : false;
-}
-
-/**
  * Prepends CLI flags with `--` so that certain package managers can pass args through to wrangler
  * properly.
  *
- * npm and yarn classic require `--` to be used, while pnpm and bun require that it is not used.
+ * npm and yarn classic require `--` to be used, while pnpm, bun and yarn modern require that it is not used.
  *
  * @param options Build options.
  * @param args CLI args.
  * @returns Arguments with a passthrough flag injected when needed.
  */
 function injectPassthroughFlagForArgs(options: PackagerDetails, args: string[]) {
-	if (options.packager !== "npm" && (options.packager !== "yarn" || isYarnModern(options.monorepoRoot))) {
+	if (options.packager !== "npm" && options.packager !== "yarn") {
 		return args;
 	}
 
@@ -115,7 +101,7 @@ export function runWrangler(
 	const shouldPipeLogs = wranglerOpts.logging === "error";
 
 	const result = spawnSync(
-		options.packager,
+		options.packager === "yarn-modern" ? "yarn" : options.packager,
 		[
 			options.packager === "bun" ? "x" : "exec",
 			"wrangler",

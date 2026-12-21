@@ -47,4 +47,40 @@ describe("runWrangler", () => {
 
 		expect(vi.mocked(spawnSync).mock.calls[0]?.[1]).toEqual(["exec", "wrangler", "kv bulk put", '--env=""']);
 	});
+
+	it.each([
+		{ packager: "npm", command: "npm", args: ["exec", "wrangler", "kv bulk put", "--", "--env", "staging"] },
+		{
+			packager: "yarn",
+			command: "yarn",
+			args: ["exec", "wrangler", "kv bulk put", "--", "--env", "staging"],
+		},
+		{
+			packager: "yarn-modern",
+			command: "yarn",
+			args: ["exec", "wrangler", "kv bulk put", "--env", "staging"],
+		},
+		{ packager: "pnpm", command: "pnpm", args: ["exec", "wrangler", "kv bulk put", "--env", "staging"] },
+		{ packager: "bun", command: "bun", args: ["x", "wrangler", "kv bulk put", "--env", "staging"] },
+	] as const)(
+		"should run $packager as $command with passthrough args $args",
+		({ packager, command, args }) => {
+			vi.mocked(spawnSync).mockReturnValueOnce({
+				status: 0,
+				stdout: Buffer.from(""),
+				stderr: Buffer.from(""),
+				pid: 0,
+				output: [],
+				signal: null,
+			});
+
+			runWrangler({ packager, monorepoRoot: "/" }, ["kv bulk put"], {
+				environment: "staging",
+				logging: "none",
+			});
+
+			expect(vi.mocked(spawnSync).mock.calls[0]?.[0]).toBe(command);
+			expect(vi.mocked(spawnSync).mock.calls[0]?.[1]).toEqual(args);
+		}
+	);
 });

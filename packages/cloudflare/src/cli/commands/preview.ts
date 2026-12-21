@@ -50,7 +50,7 @@ export async function previewCommand(
 		envVars
 	);
 
-	const result = runWrangler(buildOpts, ["dev", ...args.wranglerArgs], { logging: "all" });
+	const result = runWrangler(buildOpts.packagerDetails, ["dev", ...args.wranglerArgs], { logging: "all" });
 
 	if (!result.success) {
 		logger.error(`Wrangler dev command failed${result.stderr ? `:\n${result.stderr}` : ""}`);

@@ -1,5 +1,3 @@
-import { findPackagerAndRoot } from "@opennextjs/aws/build/helper.js";
-
 import { type PackagerDetails, runWrangler } from "../commands/utils/run-wrangler.js";
 import { askAccountSelection } from "./ask-account-selection.js";
 import {
@@ -8,6 +6,7 @@ import {
 	cloudflareFetch,
 	cloudflareFetchPages,
 } from "./cloudflare-api.js";
+import { findPackagerDetails } from "./find-packager.js";
 
 function getErrorMessage(error: unknown): string {
 	return error instanceof Error ? error.message : String(error);
@@ -119,8 +118,7 @@ export async function ensureR2Bucket(
 	jurisdiction?: string
 ): Promise<{ success: true; bucketName: string } | { success: false; error: string }> {
 	try {
-		const { packager, root: monorepoRoot } = findPackagerAndRoot(projectDir);
-		const options = { packager, monorepoRoot };
+		const options = findPackagerDetails(projectDir);
 
 		let authCredentials = getAuthCredentials(options);
 

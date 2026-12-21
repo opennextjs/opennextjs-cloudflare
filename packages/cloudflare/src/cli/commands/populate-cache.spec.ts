@@ -10,7 +10,9 @@ import type { Unstable_Config as WranglerConfig } from "wrangler";
 import { unstable_startWorker } from "wrangler";
 
 import { defineCloudflareConfig } from "../../api/config.js";
+import kvIncrementalCache from "../../api/overrides/incremental-cache/kv-incremental-cache.js";
 import r2IncrementalCache from "../../api/overrides/incremental-cache/r2-incremental-cache.js";
+import d1NextTagCache from "../../api/overrides/tag-cache/d1-next-tag-cache.js";
 import { ensureR2Bucket } from "../utils/ensure-r2-bucket.js";
 import {
 	getCacheAssets,
@@ -21,6 +23,8 @@ import {
 	PopulateCacheOptions,
 } from "./populate-cache.js";
 import { WorkerEnvVar } from "./utils/helpers.js";
+import { runWrangler } from "./utils/run-wrangler.js";
+import type { NormalizedOptions } from "./utils/utils.js";
 
 describe("getCacheAssets", () => {
 	beforeAll(() => {
@@ -125,7 +129,11 @@ describe("populateCache", () => {
 	const buildOptions = {
 		appPath: "/test/app",
 		outputDir: "/test/output",
-	} as BuildOptions;
+		// `@opennextjs/aws` reports yarn modern as "yarn".
+		packager: "yarn",
+		monorepoRoot: "/test",
+		packagerDetails: { packager: "yarn-modern", monorepoRoot: "/test" },
+	} as NormalizedOptions;
 	const config = defineCloudflareConfig({
 		incrementalCache: r2IncrementalCache,
 	});
@@ -156,6 +164,36 @@ describe("populateCache", () => {
 			},
 		});
 	};
+
+	describe("wrangler commands", () => {
+		afterEach(() => {
+			vi.resetAllMocks();
+			mockFs.restore();
+		});
+
+		test("runs wrangler for the KV incremental cache and the D1 tag cache with the detected package manager", async () => {
+			setupMockFileSystem();
+			vi.mocked(runWrangler).mockReturnValue({ success: true, stdout: "", stderr: "" });
+
+			await populateCache(
+				buildOptions,
+				defineCloudflareConfig({ incrementalCache: kvIncrementalCache, tagCache: d1NextTagCache }),
+				{
+					kv_namespaces: [{ binding: "NEXT_INC_CACHE_KV", id: "kv-id" }],
+					d1_databases: [{ binding: "NEXT_TAG_CACHE_D1", database_id: "d1-id" }],
+				} as WranglerConfig,
+				{ target: "remote", shouldUsePreviewId: false, environment: "staging" },
+				envVars
+			);
+
+			const commands = vi.mocked(runWrangler).mock.calls.map(([options, args]) => [options, args[0]]);
+			expect(commands).toEqual([
+				[buildOptions.packagerDetails, "kv bulk put"],
+				[buildOptions.packagerDetails, "d1 execute"],
+				[buildOptions.packagerDetails, "d1 execute"],
+			]);
+		});
+	});
 
 	describe("R2 incremental cache", () => {
 		afterEach(() => {
