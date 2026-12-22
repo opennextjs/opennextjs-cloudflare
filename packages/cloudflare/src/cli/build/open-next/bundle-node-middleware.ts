@@ -43,9 +43,11 @@ import { patchVercelOgLibrary } from "../patches/ast/patch-vercel-og-library.js"
 import { patchWebpackRuntime } from "../patches/ast/webpack-runtime.js";
 import { patchInstrumentation } from "../patches/plugins/instrumentation.js";
 import { stubNativeAddons } from "../patches/plugins/native-addons.js";
+import { sharePrerenderManifestPlugin } from "../patches/plugins/prerender-manifest.js";
 import { resolvePackages } from "../patches/plugins/resolve-packages.js";
 import { patchTurbopackRuntimeCode, patchTurbopackWasmChunkCode } from "../patches/plugins/turbopack.js";
 import { setWranglerExternal } from "../patches/plugins/wrangler-external.js";
+import { getPrerenderManifestImportPath } from "./compile-prerender-manifest.js";
 
 /**
  * Imports left external in the Node.js middleware bundle.
@@ -369,6 +371,11 @@ export async function bundleNodeMiddleware(
 			stubNativeAddons(),
 			// Must be registered before `openNextEdgePlugins` to handle `require("node:*")` calls
 			nodeBuiltinsPlugin(),
+			// Share `PrerenderManifest` with the server bundle instead of inlining a separate copy
+			sharePrerenderManifestPlugin({
+				nextDir: path.join(options.appBuildOutputPath, ".next"),
+				prerenderManifestImport: getPrerenderManifestImportPath(outfile, outputDir),
+			}),
 			// Inline the config manifests
 			openNextEdgePlugins({
 				nextDir: path.join(options.appBuildOutputPath, ".next"),

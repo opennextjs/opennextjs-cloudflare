@@ -12,6 +12,7 @@ import { globSync } from "glob";
 import { getOpenNextConfig } from "../../api/config.js";
 import type { ProjectOptions } from "../project-options.js";
 import { normalizePath } from "../utils/normalize-path.js";
+import { getPrerenderManifestImportPath } from "./open-next/compile-prerender-manifest.js";
 import { patchVercelOgLibrary } from "./patches/ast/patch-vercel-og-library.js";
 import { patchWebpackRuntime } from "./patches/ast/webpack-runtime.js";
 import { inlineDynamicRequires } from "./patches/plugins/dynamic-requires.js";
@@ -24,6 +25,7 @@ import { patchResolveCache, patchSetWorkingDirectory } from "./patches/plugins/o
 import { handleOptionalDependencies } from "./patches/plugins/optional-deps.js";
 import { patchPagesRouterContext } from "./patches/plugins/pages-router-context.js";
 import { patchDepdDeprecations } from "./patches/plugins/patch-depd-deprecations.js";
+import { externalizePrerenderManifest } from "./patches/plugins/prerender-manifest.js";
 import { fixRequire } from "./patches/plugins/require.js";
 import { shimRequireHook } from "./patches/plugins/require-hook.js";
 import { resolvePackages } from "./patches/plugins/resolve-packages.js";
@@ -128,6 +130,15 @@ export async function bundleServer(buildOpts: BuildOptions, projectOpts: Project
 	const packagePath = getPackagePath(buildOpts);
 	const openNextServer = path.join(outputPath, packagePath, `index.mjs`);
 	const openNextServerBundle = path.join(outputPath, packagePath, `handler.mjs`);
+	const prerenderManifestImport = getPrerenderManifestImportPath(openNextServerBundle, outputDir);
+	if (
+		fs.existsSync(path.join(dotNextPath, "prerender-manifest.json")) &&
+		!fs.existsSync(path.join(buildOpts.appBuildOutputPath, ".next", "prerender-manifest.json"))
+	) {
+		throw new Error(
+			"Found prerender-manifest.json in server-functions/default/.next but not in .next; cannot share PrerenderManifest."
+		);
+	}
 
 	const updater = new ContentUpdater(buildOpts);
 	const useWorkerdCondition = getOpenNextConfig(buildOpts).cloudflare?.useWorkerdCondition !== false;
@@ -158,6 +169,7 @@ export async function bundleServer(buildOpts: BuildOptions, projectOpts: Project
 			shimRequireHook(buildOpts),
 			shimReact(buildOpts),
 			inlineDynamicRequires(updater, buildOpts),
+			externalizePrerenderManifest(prerenderManifestImport),
 			setWranglerExternal(),
 			fixRequire(updater),
 			handleOptionalDependencies(optionalDependencies),
@@ -165,7 +177,7 @@ export async function bundleServer(buildOpts: BuildOptions, projectOpts: Project
 			patchInstrumentation(updater, buildOpts),
 			patchPagesRouterContext(buildOpts),
 			inlineFindDir(updater, buildOpts),
-			inlineLoadManifest(updater, buildOpts),
+			inlineLoadManifest(updater, buildOpts, prerenderManifestImport),
 			patchNextServer(updater, buildOpts),
 			patchRouteModules(updater, buildOpts),
 			patchDepdDeprecations(updater),

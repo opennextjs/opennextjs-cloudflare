@@ -4,7 +4,6 @@ import { loadConfig } from "@opennextjs/aws/adapters/config/util.js";
 import { buildNextjsApp, setStandaloneBuildMode } from "@opennextjs/aws/build/buildNextApp.js";
 import { compileCache } from "@opennextjs/aws/build/compileCache.js";
 import { createCacheAssets, createStaticAssets } from "@opennextjs/aws/build/createAssets.js";
-import { createMiddleware } from "@opennextjs/aws/build/createMiddleware.js";
 import * as buildHelper from "@opennextjs/aws/build/helper.js";
 import { patchOriginalNextConfig } from "@opennextjs/aws/build/patch/patches/index.js";
 import { printHeader } from "@opennextjs/aws/build/utils.js";
@@ -19,8 +18,10 @@ import { bundleNodeMiddleware } from "./open-next/bundle-node-middleware.js";
 import { compileEnvFiles } from "./open-next/compile-env-files.js";
 import { compileImages } from "./open-next/compile-images.js";
 import { compileInit } from "./open-next/compile-init.js";
+import { compilePrerenderManifest } from "./open-next/compile-prerender-manifest.js";
 import { compileSkewProtection } from "./open-next/compile-skew-protection.js";
 import { compileDurableObjects } from "./open-next/compileDurableObjects.js";
+import { createMiddleware } from "./open-next/create-middleware.js";
 import { createServerBundle } from "./open-next/createServerBundle.js";
 import { ensureAssetsConfig } from "./utils/ensure-assets-config.js";
 import { ensureQueueConfig } from "./utils/ensure-queue-config.js";
@@ -109,6 +110,7 @@ export async function build(
 
 	compileCache(options);
 	compileEnvFiles(options);
+	compilePrerenderManifest(options);
 	await compileInit(options, wranglerConfig);
 	await compileImages(options);
 	await compileSkewProtection(options, config);

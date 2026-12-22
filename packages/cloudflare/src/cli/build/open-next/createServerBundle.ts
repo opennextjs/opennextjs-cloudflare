@@ -27,10 +27,12 @@ import type { Plugin } from "esbuild";
 
 import { normalizePath } from "../../utils/normalize-path.js";
 import { patchModuleLoadingSignal } from "../patches/plugins/module-loading.js";
+import { sharePrerenderManifestPlugin } from "../patches/plugins/prerender-manifest.js";
 import { patchResRevalidate } from "../patches/plugins/res-revalidate.js";
 import { patchTurbopackRuntime } from "../patches/plugins/turbopack.js";
 import { patchUseCacheIO } from "../patches/plugins/use-cache.js";
 import { patchUseCacheCrossRequestDedupe } from "../patches/plugins/use-cache-dedupe.js";
+import { getPrerenderManifestImportPath } from "./compile-prerender-manifest.js";
 
 interface CodeCustomization {
 	// These patches are meant to apply on user and next generated code
@@ -232,6 +234,10 @@ async function generateBundle(
 
 	const disableRouting = isBefore13413 || config.middleware?.external;
 
+	const outfileExt = fnOptions.runtime === "deno" ? "ts" : "mjs";
+	const outfile = path.join(outputPath, packagePath, `index.${outfileExt}`);
+	const nextDir = path.join(options.appBuildOutputPath, ".next");
+
 	const plugins = [
 		openNextReplacementPlugin({
 			name: `requestHandlerOverride ${name}`,
@@ -265,17 +271,25 @@ async function generateBundle(
 			? [openNextExternalMiddlewarePlugin(path.join(options.openNextDistDir, "core/edgeFunctionHandler.js"))]
 			: []),
 
+		...(name === "default"
+			? [
+					sharePrerenderManifestPlugin({
+						nextDir,
+						prerenderManifestImport: getPrerenderManifestImportPath(outfile, outputDir),
+					}),
+				]
+			: []),
+
 		openNextEdgePlugins({
-			nextDir: path.join(options.appBuildOutputPath, ".next"),
+			nextDir,
 			isInCloudflare: true,
 		}),
 	];
 
-	const outfileExt = fnOptions.runtime === "deno" ? "ts" : "mjs";
 	await buildHelper.esbuildAsync(
 		{
 			entryPoints: [path.join(options.openNextDistDir, "adapters", "server-adapter.js")],
-			outfile: path.join(outputPath, packagePath, `index.${outfileExt}`),
+			outfile,
 			external: ["./middleware.mjs"],
 			banner: {
 				js: [
