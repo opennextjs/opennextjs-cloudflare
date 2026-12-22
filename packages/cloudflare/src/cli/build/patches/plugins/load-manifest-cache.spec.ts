@@ -442,3 +442,81 @@ export { loadManifest } from "./node_modules/next/dist/server/load-manifest.exte
 		rmSync(dir, { recursive: true, force: true });
 	}
 });
+
+test("falls back to string inlining for legacy three-parameter loadManifest without skipParse", async () => {
+	const sharedImport = "./cloudflare/prerender-manifest.mjs";
+	const dir = mkdtempSync(join(tmpdir(), "opennext-legacy-loader-"));
+	try {
+		const dotNextDir = join(dir, "server-functions/default/.next");
+		mkdirSync(dotNextDir, { recursive: true });
+		writeFileSync(join(dotNextDir, "prerender-manifest.json"), manifestText);
+
+		const buildOpts = {
+			outputDir: dir,
+			appBuildOutputPath: "/app",
+			monorepoRoot: "/app",
+			nextVersion: "15.3.9",
+		} as BuildOptions;
+		const updater = new ContentUpdater(buildOpts);
+		inlineLoadManifest(updater, buildOpts, sharedImport);
+
+		const deepFreezePath = require.resolve("next/dist/shared/lib/deep-freeze.js");
+		const loaderPath = join(dir, "node_modules/next/dist/server/load-manifest.js");
+		mkdirSync(dirname(loaderPath), { recursive: true });
+		writeFileSync(
+			loaderPath,
+			`const _deepfreeze = require(${JSON.stringify(deepFreezePath)});
+const sharedCache = new Map();
+function loadManifest(path, shouldCache = true, cache = sharedCache) {
+	const cached = shouldCache && cache.get(path);
+	if (cached) return cached;
+	let manifest = JSON.parse((0, _fs.readFileSync)(path, "utf8"));
+	if (shouldCache) {
+		manifest = (0, _deepfreeze.deepFreeze)(manifest);
+		cache.set(path, manifest);
+	}
+	return manifest;
+}
+module.exports = { loadManifest };
+`
+		);
+
+		const entryPath = join(dir, "entry.mjs");
+		writeFileSync(
+			entryPath,
+			`export { loadManifest } from "./node_modules/next/dist/server/load-manifest.js";\n`
+		);
+
+		const result = await build({
+			entryPoints: [entryPath],
+			bundle: true,
+			format: "esm",
+			platform: "node",
+			write: false,
+			logLevel: "silent",
+			plugins: [externalizePrerenderManifest(sharedImport), updater.plugin],
+		});
+		const bundled = result.outputFiles[0]!.text;
+		expect(bundled).not.toContain("__openNextPrerenderManifest");
+		expect(bundled).not.toContain(`from "${sharedImport}"`);
+		expect(bundled).not.toContain("readFileSync");
+
+		const bundlePath = join(dir, "bundle.mjs");
+		writeFileSync(bundlePath, bundled);
+		const loaderMod = (await import(pathToFileURL(bundlePath).href)) as {
+			loadManifest: (path: string, shouldCache?: boolean, cache?: Map<string, unknown>) => unknown;
+		};
+
+		const cached = loaderMod.loadManifest(manifestPath);
+		expect(cached).toEqual(manifest);
+		expect(Object.isFrozen(cached)).toBe(true);
+		expect(loaderMod.loadManifest(manifestPath)).toBe(cached);
+
+		const uncached = loaderMod.loadManifest(manifestPath, false);
+		expect(uncached).toEqual(manifest);
+		expect(uncached).not.toBe(cached);
+		expect(Object.isFrozen(uncached)).toBe(false);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});

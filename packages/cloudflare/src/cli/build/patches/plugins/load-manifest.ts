@@ -31,23 +31,22 @@ export function inlineLoadManifest(
 			}),
 			contentFilter: /function loadManifest\(/,
 			callback: async ({ contents, path }) => {
-				const { code: readInlinedManifestCode, usesSharedPrerenderManifest } =
-					await getReadInlinedManifestCode(buildOpts, prerenderManifestImport);
+				const initialRoot = parse(Lang.JavaScript, contents).root();
+				const params = prerenderManifestImport ? getLoadManifestParamNames(initialRoot) : undefined;
+				const canUseSharedPrerenderManifest =
+					Boolean(params) && applyRule(parseInlinedManifestRule, initialRoot).edits.length > 0;
 
-				if (usesSharedPrerenderManifest) {
-					const initialRoot = parse(Lang.JavaScript, contents).root();
-					const params = getLoadManifestParamNames(initialRoot);
-					if (!params) {
-						throw new Error(`Failed to resolve loadManifest parameters in ${path}`);
-					}
+				const { code: readInlinedManifestCode, usesSharedPrerenderManifest } =
+					await getReadInlinedManifestCode(
+						buildOpts,
+						canUseSharedPrerenderManifest ? prerenderManifestImport : undefined
+					);
+
+				if (usesSharedPrerenderManifest && params) {
 					contents = patchCode(
 						contents,
 						createInlineManifestReadRule(params.shouldCacheParam, params.skipParseParam)
 					);
-					const beforeParsePatch = parse(Lang.JavaScript, contents).root();
-					if (applyRule(parseInlinedManifestRule, beforeParsePatch).edits.length === 0) {
-						throw new Error(`Failed to patch JSON.parse in loadManifest in ${path}`);
-					}
 					contents = patchCode(contents, parseInlinedManifestRule);
 				} else {
 					contents = patchCode(contents, inlineManifestReadRule);
@@ -125,21 +124,24 @@ export function getLoadManifestParamNames(
 	if (!paramsNode) {
 		return undefined;
 	}
-	const paramNames = paramsNode.children().flatMap((child) => {
-		const kind = child.kind();
-		if (kind === "identifier") {
-			return [child.text()];
-		}
-		if (kind === "assignment_pattern") {
-			const left = child.field("left");
-			return left?.kind() === "identifier" ? [left.text()] : [];
-		}
-		if (kind === "required_parameter" || kind === "optional_parameter") {
-			const pattern = child.field("pattern");
-			return pattern?.kind() === "identifier" ? [pattern.text()] : [];
-		}
-		return [];
-	});
+	const paramNames = paramsNode
+		.children()
+		.filter((child) => child.isNamed())
+		.map((child) => {
+			const kind = child.kind();
+			if (kind === "identifier") {
+				return child.text();
+			}
+			if (kind === "assignment_pattern") {
+				const left = child.field("left");
+				return left?.kind() === "identifier" ? left.text() : undefined;
+			}
+			if (kind === "required_parameter" || kind === "optional_parameter") {
+				const pattern = child.field("pattern");
+				return pattern?.kind() === "identifier" ? pattern.text() : undefined;
+			}
+			return undefined;
+		});
 	const shouldCacheParam = paramNames[1];
 	const skipParseParam = paramNames[3];
 	if (!shouldCacheParam || !skipParseParam) {
@@ -232,7 +234,7 @@ if (path.endsWith("${manifestRelPath}")) {
 	return {
 		usesSharedPrerenderManifest,
 		code: `
-function readInlinedManifest(path, shouldCache, skipParse) {
+function readInlinedManifest(path${usesSharedPrerenderManifest ? ", shouldCache, skipParse" : ""}) {
   path = path.replaceAll(${JSON.stringify(sep)}, ${JSON.stringify(posix.sep)});
   if (path.endsWith(".next/BUILD_ID")) {
     return process.env.NEXT_BUILD_ID;
