@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { runInNewContext } from "node:vm";
 
 import type { BuildOptions } from "@opennextjs/aws/build/helper.js";
@@ -10,6 +11,7 @@ import { build } from "esbuild";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
 import { inlineLoadManifest } from "./load-manifest.js";
+import { externalizePrerenderManifest } from "./prerender-manifest.js";
 
 const require = createRequire(import.meta.url);
 const manifest = { version: 4, routes: { "/product": { initialRevalidateSeconds: 60 } } };
@@ -229,5 +231,214 @@ test("shares repeated CSS and chunk arrays while preserving the evaluated client
 		expect(patched.split("opennext-shared-client-chunk.js")).toHaveLength(2);
 	} finally {
 		patcher.cleanup();
+	}
+});
+
+describe.each(["15.5.28", "16.4.1"])("shared PrerenderManifest in loadManifest (Next %s)", (version) => {
+	const sharedImport = "./cloudflare/prerender-manifest.mjs";
+	let outputDir: string;
+	let bundled: string;
+	let loadCounter = 0;
+
+	beforeAll(async () => {
+		outputDir = mkdtempSync(join(tmpdir(), "opennext-shared-manifest-"));
+		const dotNextDir = join(outputDir, "server-functions/default/.next");
+		mkdirSync(dotNextDir, { recursive: true });
+		writeFileSync(join(dotNextDir, "prerender-manifest.json"), manifestText);
+
+		const buildOpts = {
+			outputDir,
+			appBuildOutputPath: "/app",
+			monorepoRoot: "/app",
+			nextVersion: version,
+		} as BuildOptions;
+		const updater = new ContentUpdater(buildOpts);
+		inlineLoadManifest(updater, buildOpts, sharedImport);
+
+		const loaderPath = join(outputDir, "node_modules/next/dist/server/load-manifest.external.js");
+		mkdirSync(dirname(loaderPath), { recursive: true });
+		const fixture = readFileSync(
+			new URL(`./fixtures/load-manifest/next-${version}.txt`, import.meta.url),
+			"utf8"
+		);
+		const deepFreezePath = require.resolve("next/dist/shared/lib/deep-freeze.js");
+		writeFileSync(
+			loaderPath,
+			`const _deepfreeze = require(${JSON.stringify(deepFreezePath)});\n${fixture}\nmodule.exports = { loadManifest, clearManifestCache };\n`
+		);
+
+		const entryPath = join(outputDir, "entry.mjs");
+		writeFileSync(
+			entryPath,
+			`export { PrerenderManifest as sharedPrerenderManifest } from ${JSON.stringify(sharedImport)};
+export { loadManifest, clearManifestCache } from "./node_modules/next/dist/server/load-manifest.external.js";
+`
+		);
+
+		const result = await build({
+			entryPoints: [entryPath],
+			bundle: true,
+			format: "esm",
+			platform: "node",
+			write: false,
+			logLevel: "silent",
+			plugins: [externalizePrerenderManifest(sharedImport), updater.plugin],
+		});
+		bundled = result.outputFiles[0]!.text;
+	});
+
+	afterAll(() => rmSync(outputDir, { recursive: true, force: true }));
+
+	async function loadWithShared(): Promise<{ loader: Loader; shared: Record<string, unknown> }> {
+		const runDir = join(outputDir, `run-${++loadCounter}`);
+		mkdirSync(join(runDir, "cloudflare"), { recursive: true });
+		const sharedPath = join(runDir, "cloudflare/prerender-manifest.mjs");
+		writeFileSync(sharedPath, `export const PrerenderManifest = ${manifestText};\n`);
+		const bundlePath = join(runDir, "bundle.mjs");
+		writeFileSync(bundlePath, bundled);
+
+		const prevBuildId = process.env.NEXT_BUILD_ID;
+		process.env.NEXT_BUILD_ID = "test-build-id";
+		try {
+			const loaderMod = (await import(pathToFileURL(bundlePath).href)) as Loader & {
+				sharedPrerenderManifest: Record<string, unknown>;
+			};
+			return { loader: loaderMod, shared: loaderMod.sharedPrerenderManifest };
+		} finally {
+			if (prevBuildId === undefined) {
+				delete process.env.NEXT_BUILD_ID;
+			} else {
+				process.env.NEXT_BUILD_ID = prevBuildId;
+			}
+		}
+	}
+
+	test("imports the shared manifest externally instead of inlining prerender-manifest.json", () => {
+		expect(bundled).toContain(`from "${sharedImport}"`);
+		expect(bundled).not.toContain("initialRevalidateSeconds");
+		expect(bundled).not.toContain("readFileSync");
+	});
+
+	test("shares the exact frozen PrerenderManifest instance on cached loads", async () => {
+		const {
+			loader: { loadManifest },
+			shared,
+		} = await loadWithShared();
+
+		const first = loadManifest(manifestPath);
+		expect(first).toBe(shared);
+		expect(Object.isFrozen(first)).toBe(true);
+		expect(Object.isFrozen(Reflect.get(first as object, "routes"))).toBe(true);
+		expect(loadManifest("/other/.next/prerender-manifest.json")).toBe(shared);
+	});
+
+	test("returns a fresh mutable clone on uncached loads without mutating the shared manifest", async () => {
+		const {
+			loader: { loadManifest },
+			shared,
+		} = await loadWithShared();
+
+		const cached = loadManifest(manifestPath);
+		const uncached = loadManifest(manifestPath, false);
+		expect(uncached).toEqual(manifest);
+		expect(uncached).not.toBe(cached);
+		expect(Object.isFrozen(uncached)).toBe(false);
+		Reflect.set(uncached as object, "version", 99);
+		expect(shared.version).toBe(4);
+		expect(loadManifest(manifestPath)).toEqual(manifest);
+	});
+
+	test("serializes the shared manifest on skipParse raw reads", async () => {
+		const {
+			loader: { loadManifest },
+		} = await loadWithShared();
+
+		expect(loadManifest(manifestPath, false, undefined, true)).toBe(manifestText);
+		const prevBuildId = process.env.NEXT_BUILD_ID;
+		process.env.NEXT_BUILD_ID = "test-build-id";
+		try {
+			expect(loadManifest("/app/.next/BUILD_ID", true, undefined, true)).toBe("test-build-id");
+		} finally {
+			if (prevBuildId === undefined) {
+				delete process.env.NEXT_BUILD_ID;
+			} else {
+				process.env.NEXT_BUILD_ID = prevBuildId;
+			}
+		}
+	});
+});
+
+test("extracts renamed loadManifest parameter names without hard-coding shouldCache or skipParse", async () => {
+	const sharedImport = "./cloudflare/prerender-manifest.mjs";
+	const dir = mkdtempSync(join(tmpdir(), "opennext-renamed-params-"));
+	try {
+		const dotNextDir = join(dir, "server-functions/default/.next");
+		mkdirSync(dotNextDir, { recursive: true });
+		writeFileSync(join(dotNextDir, "prerender-manifest.json"), manifestText);
+
+		const buildOpts = {
+			outputDir: dir,
+			appBuildOutputPath: "/app",
+			monorepoRoot: "/app",
+			nextVersion: "16.5.2",
+		} as BuildOptions;
+		const updater = new ContentUpdater(buildOpts);
+		inlineLoadManifest(updater, buildOpts, sharedImport);
+
+		const deepFreezePath = require.resolve("next/dist/shared/lib/deep-freeze.js");
+		const loaderPath = join(dir, "node_modules/next/dist/server/load-manifest.external.js");
+		mkdirSync(dirname(loaderPath), { recursive: true });
+		writeFileSync(
+			loaderPath,
+			`const _deepfreeze = require(${JSON.stringify(deepFreezePath)});
+const sharedCache = new Map();
+function loadManifest(p, c = true, m = sharedCache, raw = false) {
+	if (c && m.has(p)) return m.get(p);
+	let data = (0, _fs.readFileSync)(p, "utf8");
+	if (!raw) {
+		data = JSON.parse(data);
+		if (c) data = (0, _deepfreeze.deepFreeze)(data);
+	}
+	if (c) m.set(p, data);
+	return data;
+}
+module.exports = { loadManifest };
+`
+		);
+
+		const entryPath = join(dir, "entry.mjs");
+		writeFileSync(
+			entryPath,
+			`export { PrerenderManifest as sharedPrerenderManifest } from ${JSON.stringify(sharedImport)};
+export { loadManifest } from "./node_modules/next/dist/server/load-manifest.external.js";
+`
+		);
+		mkdirSync(join(dir, "cloudflare"), { recursive: true });
+		const sharedPath = join(dir, "cloudflare/prerender-manifest.mjs");
+		writeFileSync(sharedPath, `export const PrerenderManifest = ${manifestText};\n`);
+
+		const result = await build({
+			entryPoints: [entryPath],
+			bundle: true,
+			format: "esm",
+			platform: "node",
+			write: false,
+			logLevel: "silent",
+			plugins: [externalizePrerenderManifest(sharedImport), updater.plugin],
+		});
+		const bundlePath = join(dir, "bundle.mjs");
+		writeFileSync(bundlePath, result.outputFiles[0]!.text);
+
+		const loaderMod = (await import(pathToFileURL(bundlePath).href)) as {
+			loadManifest: Loader["loadManifest"];
+			sharedPrerenderManifest: Record<string, unknown>;
+		};
+
+		expect(loaderMod.loadManifest(manifestPath)).toBe(loaderMod.sharedPrerenderManifest);
+		expect(loaderMod.loadManifest(manifestPath, false)).toEqual(manifest);
+		expect(loaderMod.loadManifest(manifestPath, false)).not.toBe(loaderMod.sharedPrerenderManifest);
+		expect(loaderMod.loadManifest(manifestPath, false, undefined, true)).toBe(manifestText);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
 	}
 });

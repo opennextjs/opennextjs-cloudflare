@@ -10,7 +10,7 @@ import crypto from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join, posix, relative, sep } from "node:path";
 
-import { type Edit, Lang, parse } from "@ast-grep/napi";
+import { type Edit, Lang, parse, type SgNode } from "@ast-grep/napi";
 import { type BuildOptions, getPackagePath } from "@opennextjs/aws/build/helper.js";
 import { applyRule, patchCode, type RuleConfig } from "@opennextjs/aws/build/patch/astCodePatcher.js";
 import type { ContentUpdater, Plugin } from "@opennextjs/aws/plugins/content-updater.js";
@@ -19,7 +19,11 @@ import { glob } from "glob";
 
 import { normalizePath } from "../../../utils/normalize-path.js";
 
-export function inlineLoadManifest(updater: ContentUpdater, buildOpts: BuildOptions): Plugin {
+export function inlineLoadManifest(
+	updater: ContentUpdater,
+	buildOpts: BuildOptions,
+	prerenderManifestImport?: string
+): Plugin {
 	return updater.updateContent("inline-load-manifest", [
 		{
 			filter: getCrossPlatformPathRegex(String.raw`/next/dist/server/load-manifest(\.external)?\.js$`, {
@@ -27,13 +31,36 @@ export function inlineLoadManifest(updater: ContentUpdater, buildOpts: BuildOpti
 			}),
 			contentFilter: /function loadManifest\(/,
 			callback: async ({ contents, path }) => {
-				contents = patchCode(contents, inlineManifestReadRule);
+				const { code: readInlinedManifestCode, usesSharedPrerenderManifest } =
+					await getReadInlinedManifestCode(buildOpts, prerenderManifestImport);
+
+				if (usesSharedPrerenderManifest) {
+					const initialRoot = parse(Lang.JavaScript, contents).root();
+					const params = getLoadManifestParamNames(initialRoot);
+					if (!params) {
+						throw new Error(`Failed to resolve loadManifest parameters in ${path}`);
+					}
+					contents = patchCode(
+						contents,
+						createInlineManifestReadRule(params.shouldCacheParam, params.skipParseParam)
+					);
+					const beforeParsePatch = parse(Lang.JavaScript, contents).root();
+					if (applyRule(parseInlinedManifestRule, beforeParsePatch).edits.length === 0) {
+						throw new Error(`Failed to patch JSON.parse in loadManifest in ${path}`);
+					}
+					contents = patchCode(contents, parseInlinedManifestRule);
+				} else {
+					contents = patchCode(contents, inlineManifestReadRule);
+				}
 				contents = await patchCode(contents, await getEvalManifestRule(buildOpts));
 				const root = parse(Lang.JavaScript, contents).root();
 				if (applyRule(remainingFileReadRule, root).matches.length > 0) {
 					throw new Error(`Failed to inline the manifest reads in ${path}`);
 				}
-				return `${contents}\n${await getReadInlinedManifestCode(buildOpts)}`;
+				const sharedImport = usesSharedPrerenderManifest
+					? `import { PrerenderManifest as __openNextPrerenderManifest } from ${JSON.stringify(prerenderManifestImport)};\n`
+					: "";
+				return `${sharedImport}${contents}\n${readInlinedManifestCode}`;
 			},
 		},
 	]);
@@ -59,19 +86,82 @@ const remainingFileReadRule: RuleConfig = {
  *
  * Matches the transpiled `(0, fs.readFileSync)(path, encoding)` calls located
  * anywhere inside the `loadManifest` function and replaces them with
- * `readInlinedManifest(path)`, which returns the manifest content inlined at
- * build time (see `getReadInlinedManifestCode`).
+ * `readInlinedManifest(path)` (or passes the extracted `shouldCache` and `skipParse`
+ * parameter identifiers when sharing `PrerenderManifest`).
  */
-const inlineManifestReadRule: RuleConfig = {
+export function createInlineManifestReadRule(shouldCacheParam?: string, skipParseParam?: string): RuleConfig {
+	const extraArgs = shouldCacheParam && skipParseParam ? `, ${shouldCacheParam}, ${skipParseParam}` : "";
+	return {
+		rule: {
+			pattern: "(0, $_FS.readFileSync)($PATH, $_ENCODING)",
+			inside: {
+				kind: "function_declaration",
+				has: { field: "name", regex: "^loadManifest$" },
+				stopBy: "end",
+			},
+		},
+		fix: `readInlinedManifest($PATH${extraArgs})`,
+	};
+}
+
+export const inlineManifestReadRule: RuleConfig = createInlineManifestReadRule();
+
+/**
+ * Extracts the parameter names at positions 1 (`shouldCache`) and 3 (`skipParse`) from
+ * `function loadManifest(path, shouldCache = true, cache = sharedCache, skipParse = false, ...)`.
+ *
+ * Extracting from the AST avoids hard-coding Next.js's local parameter names.
+ */
+export function getLoadManifestParamNames(
+	root: SgNode
+): { shouldCacheParam: string; skipParseParam: string } | undefined {
+	const fnNode = root.find({
+		rule: {
+			kind: "function_declaration",
+			has: { field: "name", regex: "^loadManifest$" },
+		},
+	});
+	const paramsNode = fnNode?.field("parameters");
+	if (!paramsNode) {
+		return undefined;
+	}
+	const paramNames = paramsNode.children().flatMap((child) => {
+		const kind = child.kind();
+		if (kind === "identifier") {
+			return [child.text()];
+		}
+		if (kind === "assignment_pattern") {
+			const left = child.field("left");
+			return left?.kind() === "identifier" ? [left.text()] : [];
+		}
+		if (kind === "required_parameter" || kind === "optional_parameter") {
+			const pattern = child.field("pattern");
+			return pattern?.kind() === "identifier" ? [pattern.text()] : [];
+		}
+		return [];
+	});
+	const shouldCacheParam = paramNames[1];
+	const skipParseParam = paramNames[3];
+	if (!shouldCacheParam || !skipParseParam) {
+		return undefined;
+	}
+	return { shouldCacheParam, skipParseParam };
+}
+
+/**
+ * Guard `JSON.parse(manifest)` inside `loadManifest` so pre-parsed shared manifests
+ * (such as `PrerenderManifest`) bypass re-parsing while string manifests keep parsing as before.
+ */
+export const parseInlinedManifestRule: RuleConfig = {
 	rule: {
-		pattern: "(0, $_FS.readFileSync)($PATH, $_ENCODING)",
+		pattern: "JSON.parse($MANIFEST)",
 		inside: {
 			kind: "function_declaration",
 			has: { field: "name", regex: "^loadManifest$" },
 			stopBy: "end",
 		},
 	},
-	fix: "readInlinedManifest($PATH)",
+	fix: '(typeof $MANIFEST === "string" ? JSON.parse($MANIFEST) : $MANIFEST)',
 };
 
 /**
@@ -80,14 +170,20 @@ const inlineManifestReadRule: RuleConfig = {
  * The manifests (`*-manifest.json`, `required-server-files.json`, `prefetch-hints.json`
  * and `server/preview-props.json`) found in the `.next` directory of the build output
  * are inlined as strings in `readInlinedManifest`, which returns the content matching
- * the requested path. `.next/BUILD_ID` is resolved from `process.env.NEXT_BUILD_ID`,
- * known optional manifests resolve to `"{}"`, and any other path throws.
+ * the requested path. When `prerenderManifestImport` is provided, `/prerender-manifest.json`
+ * is served from the shared `PrerenderManifest` module instead of being inlined again.
+ * `.next/BUILD_ID` is resolved from `process.env.NEXT_BUILD_ID`, known optional manifests
+ * resolve to `"{}"`, and any other path throws.
  *
  * @param buildOpts The build options.
- * @returns The code of the `readInlinedManifest` function declaration.
+ * @param prerenderManifestImport Optional import specifier of the shared `PrerenderManifest` module.
+ * @returns The generated `readInlinedManifest` code and whether it references the shared manifest.
  * @throws If a manifest can not be read or does not contain valid JSON.
  */
-async function getReadInlinedManifestCode(buildOpts: BuildOptions): Promise<string> {
+async function getReadInlinedManifestCode(
+	buildOpts: BuildOptions,
+	prerenderManifestImport?: string
+): Promise<{ code: string; usesSharedPrerenderManifest: boolean }> {
 	const { outputDir } = buildOpts;
 
 	const baseDir = join(outputDir, "server-functions/default", getPackagePath(buildOpts));
@@ -109,19 +205,34 @@ async function getReadInlinedManifestCode(buildOpts: BuildOptions): Promise<stri
 		}
 	);
 
+	let usesSharedPrerenderManifest = false;
+
 	const returnManifests = (
 		await Promise.all(
-			manifests.map(
-				async (manifest) => `
-if (path.endsWith("${normalizePath("/" + relative(dotNextDir, manifest))}")) {
+			manifests.map(async (manifest) => {
+				const manifestRelPath = normalizePath("/" + relative(dotNextDir, manifest));
+				if (prerenderManifestImport && manifestRelPath === "/prerender-manifest.json") {
+					usesSharedPrerenderManifest = true;
+					return `
+if (path.endsWith("/prerender-manifest.json")) {
+  if (skipParse) {
+    return JSON.stringify(__openNextPrerenderManifest);
+  }
+  return shouldCache ? __openNextPrerenderManifest : structuredClone(__openNextPrerenderManifest);
+}`;
+				}
+				return `
+if (path.endsWith("${manifestRelPath}")) {
   return ${await readManifestAsStringLiteral(manifest)};
-}`
-			)
+}`;
+			})
 		)
 	).join("\n");
 
-	return `
-function readInlinedManifest(path) {
+	return {
+		usesSharedPrerenderManifest,
+		code: `
+function readInlinedManifest(path, shouldCache, skipParse) {
   path = path.replaceAll(${JSON.stringify(sep)}, ${JSON.stringify(posix.sep)});
   if (path.endsWith(".next/BUILD_ID")) {
     return process.env.NEXT_BUILD_ID;
@@ -146,7 +257,8 @@ function readInlinedManifest(path) {
     }
   }
   throw new Error(\`Unexpected loadManifest(\${path}) call!\`);
-}`;
+}`,
+	};
 }
 
 /**
