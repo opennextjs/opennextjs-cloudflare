@@ -155,6 +155,36 @@ interface OpenNextConfig extends AwsOpenNextConfig {
 		useWorkerdCondition?: boolean;
 
 		/**
+		 * Whether to make the files that Next.js traced as read at runtime readable through `node:fs` in the Worker.
+		 *
+		 * There is no file system with the files of the application on Workers. Code like
+		 * `readFile(join(process.cwd(), "assets/font.ttf"))` (the way to load a font for `ImageResponse`
+		 * on the Node.js runtime) only works when the file is added to the Worker.
+		 *
+		 * Only the files of the application with the extension of a font, an image, or a `.json`, `.md`, `.mdx`,
+		 * `.txt` or `.html` file are included, up to 1 MiB per file and 5 MiB in total. The files in
+		 * `node_modules` and in the build output are never included. The build logs the list of included files.
+		 * Use `includeFiles` for the other files.
+		 *
+		 * @default true
+		 */
+		includeTracedFiles?: boolean;
+
+		/**
+		 * Additional files of the application to make readable through `node:fs` in the Worker.
+		 *
+		 * Use it for the files Next.js does not trace (i.e. their path is computed at runtime), or that
+		 * are not included automatically because of their type or size, see `includeTracedFiles`.
+		 *
+		 * The glob patterns are relative to the application directory. The files are added to the
+		 * Worker and count towards its size limit.
+		 *
+		 * @example ["content/**\/*.md"]
+		 * @default []
+		 */
+		includeFiles?: string[];
+
+		/**
 		 * Disable throwing an error when the config validation fails.
 		 * This is useful for overriding some of the default provided by cloudflare.
 		 * **USE AT YOUR OWN RISK**

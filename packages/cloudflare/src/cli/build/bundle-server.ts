@@ -12,10 +12,12 @@ import { globSync } from "glob";
 import { getOpenNextConfig } from "../../api/config.js";
 import type { ProjectOptions } from "../project-options.js";
 import { normalizePath } from "../utils/normalize-path.js";
+import { compileIncludedFiles } from "./open-next/compile-included-files.js";
 import { patchVercelOgLibrary } from "./patches/ast/patch-vercel-og-library.js";
 import { patchWebpackRuntime } from "./patches/ast/webpack-runtime.js";
 import { inlineDynamicRequires } from "./patches/plugins/dynamic-requires.js";
 import { inlineFindDir } from "./patches/plugins/find-dir.js";
+import { redirectFsImports } from "./patches/plugins/included-files.js";
 import { patchInstrumentation } from "./patches/plugins/instrumentation.js";
 import { inlineLoadManifest } from "./patches/plugins/load-manifest.js";
 import { stubNativeAddons } from "./patches/plugins/native-addons.js";
@@ -115,16 +117,15 @@ export async function bundleServer(buildOpts: BuildOptions, projectOpts: Project
 	await patchWebpackRuntime(path.join(dotNextPath, "server"));
 
 	const outputPath = path.join(outputDir, "server-functions", "default");
-	const useOg = patchVercelOgLibrary(buildOpts, {
-		outputDir: outputPath,
-		traceFiles: globSync("**/*.nft.json", {
-			cwd: path.join(buildOpts.appBuildOutputPath, ".next/server"),
-			absolute: true,
-			windowsPathsNoEscape: true,
-			// External middleware has its own bundle and must not enable OG in the server bundle.
-			ignore: buildOpts.config.middleware?.external ? "middleware.js.nft.json" : [],
-		}),
+	const traceFiles = globSync("**/*.nft.json", {
+		cwd: path.join(buildOpts.appBuildOutputPath, ".next/server"),
+		absolute: true,
+		windowsPathsNoEscape: true,
+		// External middleware has its own bundle and must not enable OG in the server bundle.
+		ignore: buildOpts.config.middleware?.external ? "middleware.js.nft.json" : [],
 	});
+	const useOg = patchVercelOgLibrary(buildOpts, { outputDir: outputPath, traceFiles });
+	const includedFilesModule = compileIncludedFiles(buildOpts, outputPath, traceFiles);
 	const packagePath = getPackagePath(buildOpts);
 	const openNextServer = path.join(outputPath, packagePath, `index.mjs`);
 	const openNextServerBundle = path.join(outputPath, packagePath, `handler.mjs`);
@@ -159,6 +160,8 @@ export async function bundleServer(buildOpts: BuildOptions, projectOpts: Project
 			shimReact(buildOpts),
 			inlineDynamicRequires(updater, buildOpts),
 			setWranglerExternal(),
+			// The named imports of `node:fs` are not patched by the injected module.
+			...(includedFilesModule ? [redirectFsImports()] : []),
 			fixRequire(updater),
 			handleOptionalDependencies(optionalDependencies),
 			stubNativeAddons(),
@@ -178,6 +181,8 @@ export async function bundleServer(buildOpts: BuildOptions, projectOpts: Project
 			updater.plugin,
 		] as Plugin[],
 		external: serverExternals,
+		// Evaluated first, so that `node:fs` is patched before any code reads a file.
+		inject: includedFilesModule ? [includedFilesModule] : [],
 		alias: getShimAliases(path.join(outputDir, "cloudflare-templates/shims"), useOg),
 		define: {
 			// config file used by Next.js, see: https://github.com/vercel/next.js/blob/68a7128/packages/next/src/build/utils.ts#L2137-L2139
