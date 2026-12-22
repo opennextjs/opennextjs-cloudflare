@@ -6,7 +6,8 @@
  * memory by the functions patched here. Any other path is forwarded to the runtime.
  *
  * `fs` and `fs/promises` are patched in place: the code compiled by Next.js accesses them with
- * `require()`, which returns the same objects.
+ * `require()`, which returns the same objects. The named ESM imports kept in the server bundle are
+ * redirected to these objects at build time, see `patches/plugins/included-files.ts`.
  */
 
 type Path = string | Buffer | URL | number | object;

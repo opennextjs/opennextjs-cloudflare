@@ -909,6 +909,9 @@ importers:
 
   examples/playground16:
     dependencies:
+      fs-reader:
+        specifier: file:./fs-reader
+        version: file:examples/playground16/fs-reader
       next:
         specifier: 16.5.2
         version: 16.5.2(@opentelemetry/api@1.9.0)(@playwright/test@1.63.0)(@types/node@22.12.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -6296,6 +6299,9 @@ packages:
 
   fs-minipass@1.2.7:
     resolution: {integrity: sha512-GWSSJGFy4e9GUeCcbIkED+bgAoFyj7XF1mV8rma3QW4NIqX9Kyx79N/PF61H5udOV3aY1IaMLs6pGbH71nlCTA==}
+
+  fs-reader@file:examples/playground16/fs-reader:
+    resolution: {directory: examples/playground16/fs-reader, type: directory}
 
   fs.realpath@1.0.0:
     resolution: {integrity: sha512-OO0pH2lK6a0hZnAdau5ItzHPI6pUlvI7jMVnxUQRtw4owF2wk8lOSabtGDCTP4Ggrg2MbGnWO9X8K1t4+fGMDw==}
@@ -15984,6 +15990,8 @@ snapshots:
   fs-minipass@1.2.7:
     dependencies:
       minipass: 2.9.0
+
+  fs-reader@file:examples/playground16/fs-reader: {}
 
   fs.realpath@1.0.0: {}
 

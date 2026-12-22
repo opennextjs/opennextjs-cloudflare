@@ -7,7 +7,7 @@ const nextConfig: NextConfig = {
 	// Must match `buildOutputPath` in `open-next.config.ts`.
 	distDir: ".cache/.next",
 	typescript: { ignoreBuildErrors: true },
-	serverExternalPackages: ["shiki"],
+	serverExternalPackages: ["shiki", "fs-reader"],
 };
 
 export default nextConfig;

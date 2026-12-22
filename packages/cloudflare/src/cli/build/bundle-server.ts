@@ -17,6 +17,7 @@ import { patchVercelOgLibrary } from "./patches/ast/patch-vercel-og-library.js";
 import { patchWebpackRuntime } from "./patches/ast/webpack-runtime.js";
 import { inlineDynamicRequires } from "./patches/plugins/dynamic-requires.js";
 import { inlineFindDir } from "./patches/plugins/find-dir.js";
+import { redirectFsImports } from "./patches/plugins/included-files.js";
 import { patchInstrumentation } from "./patches/plugins/instrumentation.js";
 import { inlineLoadManifest } from "./patches/plugins/load-manifest.js";
 import { stubNativeAddons } from "./patches/plugins/native-addons.js";
@@ -159,6 +160,8 @@ export async function bundleServer(buildOpts: BuildOptions, projectOpts: Project
 			shimReact(buildOpts),
 			inlineDynamicRequires(updater, buildOpts),
 			setWranglerExternal(),
+			// The named imports of `node:fs` are not patched by the injected module.
+			...(includedFilesModule ? [redirectFsImports()] : []),
 			fixRequire(updater),
 			handleOptionalDependencies(optionalDependencies),
 			stubNativeAddons(),
