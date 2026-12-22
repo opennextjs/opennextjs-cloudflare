@@ -76,8 +76,11 @@ export function compileIncludedFiles(
 					dot: true,
 					windowsPathsNoEscape: true,
 				})
-					// `nodir` keeps the symbolic links to directories.
-					.filter((file) => fs.statSync(path.join(buildOpts.appPath, file)).isFile())
+					// `nodir` keeps the symbolic links to directories, and the broken ones.
+					.filter((file) => {
+						const source = path.join(buildOpts.appPath, file);
+						return fs.existsSync(source) && fs.statSync(source).isFile();
+					})
 					.map((file) => normalizePath(file));
 
 	if (patterns.length > 0 && listed.length === 0) {

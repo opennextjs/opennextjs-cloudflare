@@ -58,11 +58,12 @@ describe("compileIncludedFiles", () => {
 		expect(existsSync(includedDir)).toBe(false);
 	});
 
-	test("ignores the symbolic links to directories", () => {
+	test("ignores the symbolic links to directories and the broken ones", () => {
 		mockFs({
 			"/repo/apps/web/assets": {
 				"font.ttf": Buffer.from([0, 1, 0, 0]),
 				icons: mockFs.symlink({ path: "/repo/apps/web/icons" }),
+				"missing.ttf": mockFs.symlink({ path: "/repo/apps/web/missing.ttf" }),
 			},
 			"/repo/apps/web/icons": { "icon.svg": "<svg/>" },
 		});
