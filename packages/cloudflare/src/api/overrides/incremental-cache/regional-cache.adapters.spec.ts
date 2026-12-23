@@ -35,9 +35,9 @@ vi.mock("@opennextjs/aws/core/routing/i18n/index.js", () => ({
 
 const BUILD_ID = "build-id";
 const FETCH_KEY = "fetch-key";
-const FETCH_URL = `http://cache.local/${BUILD_ID}/${FETCH_KEY}.fetch`;
+const FETCH_URL = `https://cache.local/${BUILD_ID}/${FETCH_KEY}.fetch`;
 const PAGE_KEY = "/isr";
-const PAGE_URL = `http://cache.local/${BUILD_ID}/isr.cache`;
+const PAGE_URL = `https://cache.local/${BUILD_ID}/isr.cache`;
 
 type StoreEntry = { value: unknown; lastModified: number };
 
@@ -297,7 +297,7 @@ describe("RegionalCache with the OpenNext cache adapters", () => {
 			await flushBackground();
 
 			expect(store.get).toHaveBeenCalledWith(storageKey, "composable");
-			expect(storedVersion(`http://cache.local/${BUILD_ID}/${storageKey}.composable`)).toBe(
+			expect(storedVersion(`https://cache.local/${BUILD_ID}/${storageKey}.composable`)).toBe(
 				stored ? 1000 : undefined
 			);
 		});

@@ -266,7 +266,8 @@ class ShardedDOTagCache implements NextModeTagCache {
 	}
 
 	public getCacheUrlKey(doId: DOId, tag: string) {
-		return `http://local.cache/shard/${doId.shardId}?tag=${encodeURIComponent(tag)}`;
+		// `https` is required, see `getCacheUrlKey` in `regional-cache.ts`.
+		return `https://local.cache/shard/${doId.shardId}?tag=${encodeURIComponent(tag)}`;
 	}
 
 	public async getCacheInstance() {
