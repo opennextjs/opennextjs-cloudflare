@@ -119,16 +119,30 @@ describe("RegionalCache", () => {
 		expect(store.get).not.toHaveBeenCalled();
 	});
 
+	it("stores and returns entries on a zone that redirects `http` to `https`", async () => {
+		// With "Always Use HTTPS", the Cache API silently ignores `http` URLs.
+		const { match, put } = fakeCache;
+		fakeCache.match = vi.fn(async (url) => (url.startsWith("http:") ? undefined : match(url)));
+		fakeCache.put = vi.fn(async (url, response) =>
+			url.startsWith("http:") ? undefined : put(url, response)
+		);
+
+		await regionalCache.set(ADMIN_KEY, ADMIN_VALUE);
+
+		expect((await regionalCache.get(ADMIN_KEY))?.value).toEqual(ADMIN_VALUE);
+		expect(store.get).not.toHaveBeenCalled();
+	});
+
 	it("encodes `$` in the URL", async () => {
 		expect(await getPutUrl("/route-cache/APP_PAGE/sha/$/journal/slug")).toBe(
-			"http://cache.local/build-id/route-cache/APP_PAGE/sha/%24/journal/slug.cache"
+			"https://cache.local/build-id/route-cache/APP_PAGE/sha/%24/journal/slug.cache"
 		);
 	});
 
 	it("uses the cache type as the extension", async () => {
 		await regionalCache.set("abc123", ADMIN_VALUE, "fetch");
 
-		expect(fakeCache.put.mock.calls[0]![0]).toBe("http://cache.local/build-id/abc123.fetch");
+		expect(fakeCache.put.mock.calls[0]![0]).toBe("https://cache.local/build-id/abc123.fetch");
 	});
 
 	it.each([
@@ -213,8 +227,8 @@ describe("RegionalCache", () => {
 });
 
 const PAGE_KEY = "/index";
-const PAGE_URL = "http://cache.local/build-id/index.cache";
-const FETCH_URL = "http://cache.local/build-id/index.fetch";
+const PAGE_URL = "https://cache.local/build-id/index.cache";
+const FETCH_URL = "https://cache.local/build-id/index.fetch";
 const PAGE_TAGS = "_N_T_/layout,_N_T_/page,my-tag";
 
 const FRESH: TagCacheResult = { hasBeenRevalidated: false, isStaleFromTag: false };

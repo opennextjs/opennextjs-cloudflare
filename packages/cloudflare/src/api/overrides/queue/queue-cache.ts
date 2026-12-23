@@ -68,7 +68,8 @@ class QueueCache implements Queue {
 	}
 
 	private getCacheKey(msg: QueueMessage) {
-		return "http://local.cache" + this.getCacheUrlString(msg);
+		// `https` is required, see `getCacheUrlKey` in `../incremental-cache/regional-cache.ts`.
+		return "https://local.cache" + this.getCacheUrlString(msg);
 	}
 
 	private async putToCache(msg: QueueMessage) {

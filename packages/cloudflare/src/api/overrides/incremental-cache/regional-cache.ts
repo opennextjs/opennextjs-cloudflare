@@ -287,6 +287,9 @@ class RegionalCache implements IncrementalCache {
 	 * Each segment is encoded so that the URL parser can not resolve the key to the URL of a different entry
 	 * (i.e. `x/%2e%2e/admin` or `x\..\admin` to `admin`).
 	 *
+	 * The URL must use `https`: zones with "Always Use HTTPS" answer Cache API calls for `http` URLs with a 301,
+	 * so that nothing is ever stored and no error is reported.
+	 *
 	 * @param key The cache key.
 	 * @param cacheType The type of the cache entry.
 	 * @returns The Cache API URL, or `null` when the key contains a `.` or `..` segment that the URL parser would resolve.
@@ -297,7 +300,7 @@ class RegionalCache implements IncrementalCache {
 		if (segments.some((segment) => segment === "." || segment === "..")) {
 			return null;
 		}
-		return `http://cache.local${segments.map(encodeURIComponent).join("/")}`;
+		return `https://cache.local${segments.map(encodeURIComponent).join("/")}`;
 	}
 
 	/**

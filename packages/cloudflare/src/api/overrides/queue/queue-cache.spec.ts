@@ -62,6 +62,14 @@ describe("queue-cache", () => {
 		expect(mockedMatch).toHaveBeenCalledTimes(1);
 	});
 
+	test("should use https URLs with the Cache API", async () => {
+		const queue = queueCache(mockedQueue, {});
+		await queue.send(generateMessage());
+
+		expect(mockedMatch.mock.calls[0]![0]).toMatch(/^https:/);
+		expect(mockedPut.mock.calls[0]![0]).toMatch(/^https:/);
+	});
+
 	test("should clear the local cache after 5s", async () => {
 		vi.useFakeTimers();
 		const msg = generateMessage();

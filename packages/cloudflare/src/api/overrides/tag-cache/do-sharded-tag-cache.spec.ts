@@ -291,7 +291,7 @@ describe("DOShardedTagCache", () => {
 			expect(getTagDataMock).toHaveBeenCalledWith(["tag1"]);
 			expect(putMock).toHaveBeenCalledTimes(1);
 			expect(putMock).toHaveBeenCalledWith(
-				"http://local.cache/shard/tag-hard;shard-1?tag=tag1",
+				"https://local.cache/shard/tag-hard;shard-1?tag=tag1",
 				expect.any(Response)
 			);
 			// @ts-expect-error - Defined on cloudflare context
@@ -662,7 +662,7 @@ describe("DOShardedTagCache", () => {
 
 			expect(getTagDataMock).toHaveBeenCalledWith(["tag1"]);
 			expect(putMock).toHaveBeenCalledWith(
-				"http://local.cache/shard/tag-hard;shard-1?tag=tag1",
+				"https://local.cache/shard/tag-hard;shard-1?tag=tag1",
 				expect.any(Response)
 			);
 			// @ts-expect-error - Defined on cloudflare context
@@ -718,11 +718,11 @@ describe("DOShardedTagCache", () => {
 
 			expect(getTagDataMock).toHaveBeenCalledWith(["tag1", "tag2"]);
 			expect(putMock).toHaveBeenCalledWith(
-				"http://local.cache/shard/tag-hard;shard-1?tag=tag1",
+				"https://local.cache/shard/tag-hard;shard-1?tag=tag1",
 				expect.any(Response)
 			);
 			expect(putMock).toHaveBeenCalledWith(
-				"http://local.cache/shard/tag-hard;shard-1?tag=tag2",
+				"https://local.cache/shard/tag-hard;shard-1?tag=tag2",
 				expect.any(Response)
 			);
 			// @ts-expect-error - Defined on cloudflare context
@@ -754,7 +754,7 @@ describe("DOShardedTagCache", () => {
 
 			expect(getTagDataMock).toHaveBeenCalledWith(["tag1"]);
 			expect(putMock).toHaveBeenCalledWith(
-				"http://local.cache/shard/tag-hard;shard-1?tag=tag1",
+				"https://local.cache/shard/tag-hard;shard-1?tag=tag1",
 				expect.any(Response)
 			);
 			// @ts-expect-error - Defined on cloudflare context
@@ -796,7 +796,7 @@ describe("DOShardedTagCache", () => {
 			const cache = shardedDOTagCache();
 			const doId1 = new DOId({ baseShardId: "shard-0", numberOfReplicas: 1, shardType: "hard" });
 			expect(cache.getCacheUrlKey(doId1, "_N_T_/tag1")).toBe(
-				"http://local.cache/shard/tag-hard;shard-0?tag=_N_T_%2Ftag1"
+				"https://local.cache/shard/tag-hard;shard-0?tag=_N_T_%2Ftag1"
 			);
 
 			const doId2 = new DOId({
@@ -804,7 +804,7 @@ describe("DOShardedTagCache", () => {
 				numberOfReplicas: 1,
 				shardType: "hard",
 			});
-			expect(cache.getCacheUrlKey(doId2, "tag1")).toBe("http://local.cache/shard/tag-hard;shard-1?tag=tag1");
+			expect(cache.getCacheUrlKey(doId2, "tag1")).toBe("https://local.cache/shard/tag-hard;shard-1?tag=tag1");
 		});
 	});
 
