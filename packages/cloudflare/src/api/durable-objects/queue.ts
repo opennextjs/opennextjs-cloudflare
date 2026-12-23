@@ -221,7 +221,8 @@ export class DOQueueHandler extends DurableObject<CloudflareEnv> {
 	 * Revalidates a route, then updates the failed state and the sync table.
 	 *
 	 * Sends a `HEAD` request to the route through the service binding, with the preview mode id inlined
-	 * at build time in `x-prerender-revalidate`. The request is aborted after `revalidationTimeout`.
+	 * at build time in `x-prerender-revalidate`. The request is aborted after `revalidationTimeout`, and the
+	 * timer is cleared when the revalidation ends.
 	 *
 	 * The outcome depends on the response:
 	 * - `200` accepted by `isRevalidatedResponse`: success, the start time is stored in the sync table and
@@ -241,6 +242,14 @@ export class DOQueueHandler extends DurableObject<CloudflareEnv> {
 	 */
 	protected async executeRevalidation(msg: QueueMessage) {
 		let response: Response | undefined;
+		// Not `AbortSignal.timeout()`: its timer can not be cleared, and a pending timer keeps the Durable Object
+		// in memory and billed for duration until it fires, so every revalidation was billed for the whole timeout.
+		// See https://developers.cloudflare.com/durable-objects/concepts/durable-object-lifecycle/
+		const abortController = new AbortController();
+		const timeoutId = setTimeout(
+			() => abortController.abort(new DOMException("The revalidation timed out", "TimeoutError")),
+			this.revalidationTimeout
+		);
 		// Stored as `lastSuccess`: the entry written by this revalidation has a later `lastModified`, so it is
 		// not skipped once stale. The end time would be later than that `lastModified`.
 		// `Date.now()` is the time of the last I/O, see https://developers.cloudflare.com/workers/reference/security-model/
@@ -257,7 +266,7 @@ export class DOQueueHandler extends DurableObject<CloudflareEnv> {
 					[PRERENDER_REVALIDATE_HEADER]: process.env.__NEXT_PREVIEW_MODE_ID!,
 					[ISR_HEADER]: "1",
 				},
-				signal: AbortSignal.timeout(this.revalidationTimeout),
+				signal: abortController.signal,
 			});
 			// Now we need to handle errors from the fetch
 			if (response.status === 200 && !isRevalidatedResponse(response)) {
@@ -309,6 +318,9 @@ export class DOQueueHandler extends DurableObject<CloudflareEnv> {
 				await response?.body?.cancel();
 			} catch {
 				// Ignore errors when the stream was actually consumed
+			} finally {
+				// Cleared after the body is cancelled, so the timeout still bounds a cancellation that never ends.
+				clearTimeout(timeoutId);
 			}
 		}
 	}
