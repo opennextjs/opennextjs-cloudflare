@@ -455,6 +455,51 @@ describe("DOQueueHandler", () => {
 		});
 	});
 
+	describe("revalidation timeout", () => {
+		/**
+		 * Returns the signal passed to the revalidation fetch.
+		 *
+		 * @param queue The queue whose fetch to inspect.
+		 * @returns The signal of the first revalidation request.
+		 */
+		const getFetchSignal = (queue: TestDOQueueHandler) =>
+			(vi.mocked(queue.service.fetch).mock.calls[0]![1] as RequestInit).signal!;
+
+		it("should clear the timeout once the revalidation ends", async () => {
+			// A timer left pending keeps the Durable Object billed for duration until it fires.
+			const queue = await createDurableObjectQueue({
+				fetchDuration: 10,
+				env: { NEXT_CACHE_DO_QUEUE_REVALIDATION_TIMEOUT_MS: "100" },
+			});
+			await queue.revalidate(createMessage("id"));
+			await queue.ongoingRevalidations.get("id");
+
+			// Wait past the timeout: a pending timer would abort the signal.
+			await new Promise((resolve) => setTimeout(resolve, 200));
+
+			expect(getFetchSignal(queue).aborted).toBe(false);
+			expect(queue.routeInFailedState.size).toBe(0);
+		});
+
+		it("should abort a revalidation that does not answer within the timeout", async () => {
+			const queue = await createDurableObjectQueue({
+				fetchDuration: 10,
+				env: { NEXT_CACHE_DO_QUEUE_REVALIDATION_TIMEOUT_MS: "50" },
+			});
+			vi.mocked(queue.service.fetch).mockImplementationOnce(
+				(_input, init) =>
+					new Promise<Response>((_resolve, reject) =>
+						init?.signal?.addEventListener("abort", () => reject(init.signal?.reason))
+					)
+			);
+			await queue.revalidate(createMessage("id"));
+			await queue.ongoingRevalidations.get("id");
+
+			expect(getFetchSignal(queue).reason).toMatchObject({ name: "TimeoutError" });
+			expect(queue.routeInFailedState.has("id")).toBe(true);
+		});
+	});
+
 	describe("postponed (PPR) revalidation", () => {
 		it.each([
 			{ name: "with", headers: { "x-nextjs-postponed": "1", "x-opennext-revalidated": "1" }, success: true },
