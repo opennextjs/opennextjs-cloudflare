@@ -50,8 +50,8 @@ async function migrateCommand(args: { forceInstall: boolean }): Promise<void> {
 		logger.error(
 			`The project already contains a Wrangler config file (at ${wranglerConfigFilePath}).\n` +
 				"This means that your application is either a static site or a next-on-pages project.\n" +
-				"If your project is a static site and you want to migrate to OpenNext, delete the Wrangler configuration file, convert the project to a full stack one and try again." +
-				" if your project is a next-on-pages one remove any next-on-pages configuration, any edge runtime usage and try again."
+				"If your project is a static site and you want to migrate to OpenNext, delete the Wrangler configuration file, convert the project to a full stack one and try again.\n" +
+				"If your project is a next-on-pages one, remove any next-on-pages configuration, any edge runtime usage and try again."
 		);
 		process.exit(1);
 	}
