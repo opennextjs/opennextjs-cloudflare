@@ -437,21 +437,23 @@ describe("matchLocalPattern", () => {
 
 describe("isCdnCgiImageRequest", () => {
 	/**
-	 * Calls `isCdnCgiImageRequest` the same way the worker does.
+	 * Calls `isCdnCgiImageRequest` with a `Request` whose `url` preserves the raw string.
 	 *
-	 * @param url The request URL.
+	 * @param url The raw request URL string.
 	 * @param headers The request headers.
-	 * @returns Whether the request is served by the /cdn-cgi/image/ handler.
+	 * @returns Whether the request is served by the `/cdn-cgi/image/` handler.
 	 */
 	function isServed(url: string, headers?: HeadersInit): boolean {
-		const request = new Request(url, { headers });
-		return isCdnCgiImageRequest(new URL(request.url), request.headers);
+		const request = new Request("https://example.com/", { headers });
+		Object.defineProperty(request, "url", { value: url });
+		return isCdnCgiImageRequest(request);
 	}
 
 	it.each([
 		"https://example.com/cdn-cgi/image/width=640/image.png",
 		"http://localhost:8787/cdn-cgi/image/width=640,quality=75/https://images.example.com/image.png",
-	])("serves %s", (url) => {
+		"http://127.0.0.1:8787/cdn-cgi/image/width=640/image.png",
+	])("serves %s in local dev", (url) => {
 		expect(isServed(url)).toBe(true);
 	});
 
@@ -460,18 +462,47 @@ describe("isCdnCgiImageRequest", () => {
 		"https://example.com/_next/image?url=%2Fimage.png&w=640&q=75",
 		"https://example.com/cdn-cgi/imagex/width=640/image.png",
 		"https://example.com/page/cdn-cgi/image/width=640/image.png",
+		"http://localhost:8787/cdn-cgi/image/../../about",
 	])("does not serve %s", (url) => {
 		expect(isServed(url)).toBe(false);
 	});
 
+	describe("paths that do not start with /cdn-cgi/image/ before normalization", () => {
+		it.each([
+			"https://example.com/a/../cdn-cgi/image/w=100/https://other.example.com/image.png",
+			"https://example.com/a/b/../../cdn-cgi/image/w=100/https://other.example.com/image.png",
+			"https://example.com/a/%2e%2e/cdn-cgi/image/w=100/https://other.example.com/image.png",
+			"https://example.com/a/%2E%2E/cdn-cgi/image/w=100/https://other.example.com/image.png",
+			"https://example.com/a/.%2e/cdn-cgi/image/w=100/https://other.example.com/image.png",
+			"https://example.com/./cdn-cgi/image/w=100/https://other.example.com/image.png",
+			"https://example.com/%2e/cdn-cgi/image/w=100/https://other.example.com/image.png",
+			"https://example.com/cdn-cgi\\image/w=100/https://other.example.com/image.png",
+			"https://example.com/a/../cdn-cgi\\image/w=100/https://other.example.com/image.png",
+			"https://example.com\\cdn-cgi/image/w=100/https://other.example.com/image.png",
+			"https://example.com//cdn-cgi/image/w=100/https://other.example.com/image.png",
+		])("does not serve %s", (url) => {
+			expect(isServed(url)).toBe(false);
+		});
+	});
+
+	describe("requests with a cf-ray header", () => {
+		const url = "https://example.com/cdn-cgi/image/w=100/https://other.example.com/image.png";
+
+		it("does not serve requests with a cf-ray header regardless of value or case", () => {
+			expect(isServed(url, { "cf-ray": "9a1b2c3d4e5f6789-CDG" })).toBe(false);
+			expect(isServed(url, { "CF-Ray": "9a1b2c3d4e5f6789-SJC" })).toBe(false);
+			expect(isServed(url, { "cf-ray": "" })).toBe(false);
+		});
+	});
+
 	describe("revalidation requests sent through WORKER_SELF_REFERENCE", () => {
-		const attackURL = "https://example.com/cdn-cgi/image/w=100/https://evil.example.com/secret";
+		const revalidationURL = "https://example.com/cdn-cgi/image/w=100/https://other.example.com/image.png";
 
 		it("does not serve `res.revalidate()` requests", () => {
 			// Headers sent by Next for `res.revalidate()` (`revalidateHeaders`)
-			expect(isServed(attackURL, { "x-prerender-revalidate": "preview-mode-id" })).toBe(false);
+			expect(isServed(revalidationURL, { "x-prerender-revalidate": "preview-mode-id" })).toBe(false);
 			expect(
-				isServed(attackURL, {
+				isServed(revalidationURL, {
 					"x-prerender-revalidate": "preview-mode-id",
 					"x-prerender-revalidate-if-generated": "1",
 					cookie: "a=b",
@@ -481,23 +512,14 @@ describe("isCdnCgiImageRequest", () => {
 
 		it("does not serve queue revalidation requests", () => {
 			// Headers sent by the DO queue and the memory queue
-			expect(isServed(attackURL, { "x-prerender-revalidate": "preview-mode-id", "x-isr": "1" })).toBe(false);
+			expect(isServed(revalidationURL, { "x-prerender-revalidate": "preview-mode-id", "x-isr": "1" })).toBe(
+				false
+			);
 		});
 
 		it("does not serve revalidation requests regardless of the header value or case", () => {
-			expect(isServed(attackURL, { "x-prerender-revalidate": "" })).toBe(false);
-			expect(isServed(attackURL, { "X-Prerender-Revalidate": "preview-mode-id" })).toBe(false);
-		});
-
-		it.each([
-			"https://example.com/cdn-cgi\\image/w=100/https://evil.example.com/secret",
-			"https://example.com/page/../cdn-cgi/image/w=100/https://evil.example.com/secret",
-			"https://example.com/./cdn-cgi/image/w=100/https://evil.example.com/secret",
-		])("does not serve normalized paths: %s", (url) => {
-			// The URL is normalized to `/cdn-cgi/image/...` as when the worker routes the request
-			expect(new URL(url).pathname.startsWith("/cdn-cgi/image/")).toBe(true);
-			expect(isServed(url)).toBe(true);
-			expect(isServed(url, { "x-prerender-revalidate": "preview-mode-id" })).toBe(false);
+			expect(isServed(revalidationURL, { "x-prerender-revalidate": "" })).toBe(false);
+			expect(isServed(revalidationURL, { "X-Prerender-Revalidate": "preview-mode-id" })).toBe(false);
 		});
 	});
 });

@@ -1,5 +1,17 @@
 # @opennextjs/cloudflare
 
+## 1.21.2
+
+### Patch Changes
+
+- [#1566](https://github.com/opennextjs/opennextjs-cloudflare/pull/1566) [`0fd8c2f`](https://github.com/opennextjs/opennextjs-cloudflare/commit/0fd8c2f965bdb043c7bc268ffae5af1410672589) Thanks [@vicb](https://github.com/vicb)! - fix: only serve the development `/cdn-cgi/image/` handler outside production
+
+  Ensure requests handled in production do not invoke the local development `/cdn-cgi/image/` handler.
+
+- [#1562](https://github.com/opennextjs/opennextjs-cloudflare/pull/1562) [`42781ff`](https://github.com/opennextjs/opennextjs-cloudflare/commit/42781ffa43345cac0d0f78e470e47e030f9b3685) Thanks [@vicb](https://github.com/vicb)! - fix: reduce the Worker size of apps with many route handlers
+
+  Each route handler used to add a copy of the app's client components list to the Worker, so apps with many API routes and client components could approach the Worker size limit. The size added per route handler is now much smaller.
+
 ## 1.21.1
 
 ### Patch Changes
